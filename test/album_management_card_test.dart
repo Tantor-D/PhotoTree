@@ -177,9 +177,12 @@ void main() {
           expect(size.height, greaterThanOrEqualTo(48));
           expect(
             t.getSize(
-              find.descendant(of: menu, matching: find.byIcon(Icons.more_vert)),
+              find.descendant(
+                of: menu,
+                matching: find.byIcon(Icons.more_horiz_rounded),
+              ),
             ),
-            const Size.square(20),
+            const Size.square(16),
           );
         }
       }
@@ -345,6 +348,8 @@ void main() {
       await t.tap(find.byTooltip('管理 Trip'));
       await t.pumpAndSettle();
       expect(find.text('在此新建相册文件夹'), findsOneWidget);
+      expect(find.text('上移'), findsNothing);
+      expect(find.text('下移'), findsNothing);
       expect(await org.deleteEmpty(folder), isNull);
       await t.pump();
       final writes = store.writes;
@@ -540,7 +545,8 @@ void main() {
       'short tree edge scroll direction $direction has no overlapping zones',
       (t) async {
         await setup(t, albums: 40);
-        t.view.physicalSize = const Size(800, 320);
+        // Keep the tree shorter than both edge zones after removal of the footer.
+        t.view.physicalSize = const Size(800, 248);
         await t.pumpWidget(
           MaterialApp(
             theme: photoTreeTheme(Brightness.light),
@@ -585,7 +591,7 @@ void main() {
         final gesture = await t.startGesture(sourcePoint);
         await t.pump(const Duration(milliseconds: 600));
         expect(
-          find.byWidgetPredicate((w) => w is Material && w.elevation == 8),
+          find.byKey(const ValueKey('album-drag-feedback')),
           findsOneWidget,
           reason: 'A real drag must start before measuring edge direction',
         );
@@ -688,7 +694,7 @@ void main() {
     );
     expect(t.getSize(row).height, greaterThanOrEqualTo(48));
     final theme = ListTileTheme.of(t.element(row));
-    expect(theme.titleTextStyle!.fontSize, 16);
+    expect(theme.titleTextStyle!.fontSize, 15);
     expect(theme.subtitleTextStyle!.fontSize, 12);
     expect(
       theme.titleTextStyle!.color,
@@ -715,6 +721,8 @@ void main() {
       await toggle(t);
       final panel = find.byKey(const ValueKey('album-management-panel'));
       final before = t.getRect(panel);
+      await t.ensureVisible(find.byTooltip('新建'));
+      await t.pumpAndSettle();
       await t.tap(find.byTooltip('新建'));
       await t.pumpAndSettle();
       await t.tap(find.text('相册文件夹'));
@@ -746,5 +754,31 @@ void main() {
     await t.tapAt(tile);
     await t.pumpAndSettle();
     expect(find.byType(PhotoViewer), findsNothing);
+    expect(find.byKey(const ValueKey('album-panel-scrim')), findsNothing);
+    expect(find.byKey(const ValueKey('album-management-panel')), findsNothing);
+  });
+
+  testWidgets('tapping the scrim mid-close keeps the sidebar closing', (
+    t,
+  ) async {
+    await setup(t);
+    await show(t);
+    await toggle(t);
+    final panel = find.byKey(const ValueKey('album-management-panel'));
+    final scrim = find.byKey(const ValueKey('album-panel-scrim'));
+    final point = t.getRect(scrim).centerRight - const Offset(10, 0);
+    await t.tapAt(point);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 60));
+    final closing = t.getRect(panel).left;
+    expect(closing, lessThan(0));
+    await t.tapAt(point);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 60));
+    expect(t.getRect(panel).left, lessThan(closing));
+    await t.pump(const Duration(milliseconds: 160));
+    await t.pump();
+    expect(scrim, findsNothing);
+    expect(panel, findsNothing);
   });
 }

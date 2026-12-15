@@ -11,6 +11,91 @@ import 'package:phototree/ui/viewer_motion.dart';
 import 'media_browser_test.dart' show FakeMedia, photo;
 
 void main() {
+  testWidgets('spring projects velocity, stays bounded and lands exactly', (
+    tester,
+  ) async {
+    final m = ViewerMotion(vsync: tester);
+    addTearDown(m.dispose);
+    const target = Rect.fromLTWH(0, 0, 100, 100);
+    Future<double> sample(Offset velocity) async {
+      m.resetPhoto(const Size(400, 800));
+      m.animate(target, velocity: velocity, backdrop: 0, opacity: 0, radius: 2);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      final early = m.background;
+      for (var i = 0; i < 21; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(m.background, inInclusiveRange(0, 1));
+        expect(m.imageOpacity, m.background);
+        expect(m.rect.width, inInclusiveRange(100, 400));
+      }
+      expect(m.animating, false);
+      expect(m.cornerRadius, 2);
+      expect(m.rect, target);
+      return early;
+    }
+
+    m.layout(const Size(400, 800), const Size(400, 800));
+    final rest = await sample(Offset.zero);
+    expect(await sample(const Offset(-1500, -3500)), lessThan(rest));
+    expect(await sample(const Offset(1500, 3500)), greaterThan(rest));
+  });
+
+  testWidgets('paging leaves a 20 pixel gutter in both directions', (
+    tester,
+  ) async {
+    final m = ViewerMotion(vsync: tester)
+      ..canNext = true
+      ..canPrevious = true;
+    addTearDown(m.dispose);
+    m.layout(const Size(400, 800), const Size(400, 800));
+    for (final direction in [-1, 1]) {
+      m.resetPhoto(const Size(400, 800));
+      double? landing;
+      m.onPage = (d) {
+        expect(d, direction);
+        landing = m.page;
+      };
+      m.down(const PointerDownEvent(pointer: 1, position: Offset(200, 400)));
+      m.move(
+        PointerMoveEvent(
+          pointer: 1,
+          position: Offset(200 - direction * 101, 400),
+        ),
+      );
+      m.up(const PointerUpEvent(pointer: 1));
+      await tester.pumpAndSettle();
+      expect(landing, -direction * 420);
+    }
+  });
+
+  testWidgets('hero corners follow opening, dismissal, grab and close', (
+    tester,
+  ) async {
+    final m = ViewerMotion(vsync: tester);
+    addTearDown(m.dispose);
+    const tile = Rect.fromLTWH(20, 20, 80, 80);
+    m.layout(const Size(400, 800), const Size(400, 800), origin: tile);
+    expect(m.cornerRadius, 4);
+    await tester.pumpAndSettle();
+    expect(m.cornerRadius, 0);
+    m.down(const PointerDownEvent(pointer: 1, position: Offset(200, 400)));
+    m.move(const PointerMoveEvent(pointer: 1, position: Offset(200, 500)));
+    expect(m.cornerRadius, 6);
+    m.up(const PointerUpEvent(pointer: 1));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 32));
+    final grabbed = m.cornerRadius;
+    expect(grabbed, inExclusiveRange(0, 6));
+    m.down(const PointerDownEvent(pointer: 1, position: Offset(200, 500)));
+    await tester.pumpAndSettle();
+    expect(m.cornerRadius, grabbed);
+    m.cancel(const PointerCancelEvent(pointer: 1));
+    await tester.pumpAndSettle();
+    m.close(tile, () {});
+    await tester.pumpAndSettle();
+    expect(m.cornerRadius, 2);
+  });
   testWidgets('reduced motion settles automatic transitions without a ticker', (
     tester,
   ) async {
@@ -279,6 +364,11 @@ void main() {
         m.move(
           PointerMoveEvent(pointer: 2, position: Offset(200 + halfSpan, 400)),
         );
+        if (halfSpan > 100) {
+          expect(m.scale, inExclusiveRange(4.4, 4.85));
+        } else {
+          expect(m.scale, closeTo(1 - .32 * (1 - 1 / (1 + .8 * 2.2)), .0001));
+        }
         m.up(PointerUpEvent(pointer: 2, position: Offset(200 + halfSpan, 400)));
         expect(m.gesture, ViewerGesture.pinch);
         m.move(

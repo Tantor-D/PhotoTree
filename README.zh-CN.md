@@ -51,7 +51,7 @@ PhotoTree 是一款 Android 本地照片整理应用。它读取手机上已有�
 
 PhotoTree 在手机上读取照片和视频，相册的分组关系保存在本机数据库中。浏览和整理相册无需账号或网络连接。
 
-已核验的 Android release 安装包（0.3.12+87）没有申请联网权限（`INTERNET`）。它声明了查看网络状态的权限（`ACCESS_NETWORK_STATE`），该权限只允许查询连接状态。debug 和 profile 构建另行声明联网权限，供 Flutter 开发工具使用。
+已核验的 Android release 安装包（0.3.13+88）没有申请联网权限（`INTERNET`）。它声明了查看网络状态的权限（`ACCESS_NETWORK_STATE`），该权限只允许查询连接状态。debug 和 profile 构建另行声明联网权限，供 Flutter 开发工具使用。
 
 你可以在支持部分授权的 Android 版本上选择应用可见的照片和视频。整理结构的备份与恢复可能请求访问原始媒体（`ACCESS_MEDIA_LOCATION`），以读取原文件并计算指纹。导出备份时，由你在系统文件选择器中指定保存位置。
 
@@ -74,7 +74,7 @@ PHOTOTREE_CONTRIBUTOR_DEBUG=true flutter build apk --debug
 PHOTOTREE_CONTRIBUTOR_DEBUG=true flutter run --debug
 ```
 
-组织备份使用 `phototree-organization-backup` 标识。0.3.12 可恢复 0.3.11+86 导出的备份；旧标识会在显示恢复预览前被拒绝。
+组织备份使用 `phototree-organization-backup` 标识。0.3.13 可恢复 0.3.11+86 和 0.3.12+87 导出的备份；旧标识会在显示恢复预览前被拒绝。
 
 开发环境与提交步骤见[贡献指南](CONTRIBUTING.md)，安全问题的反馈方式见[安全说明](SECURITY.md)。
 

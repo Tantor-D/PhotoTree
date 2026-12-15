@@ -2,7 +2,7 @@ name: phototree
 description: "Offline Android photo and video organizer with nested album folders."
 repository: https://github.com/Tantor-D/PhotoTree
 publish_to: 'none'
-version: 0.3.12+87
+version: 0.3.13+88
 
 environment:
   sdk: ^3.13.5

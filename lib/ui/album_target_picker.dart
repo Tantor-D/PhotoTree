@@ -60,7 +60,7 @@ class _AlbumTargetPickerState extends State<AlbumTargetPicker> {
         .path(org.snapshot.parentOfAlbum(album.key))
         .map(
           (id) => id == rootFolder
-              ? context.tr('根目录')
+              ? context.tr('顶层')
               : org.snapshot.folders[id]!.name,
         ),
     context.albumName(album),
@@ -77,10 +77,9 @@ class _AlbumTargetPickerState extends State<AlbumTargetPicker> {
             key: ValueKey('target-folder-${folder.id}'),
             leading: const Icon(Icons.folder_outlined),
             title: folder.name,
-            trailing: Icon(
-              _expanded.contains(folder.id)
-                  ? Icons.expand_more
-                  : Icons.chevron_right,
+            trailing: Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: FolderDisclosure(_expanded.contains(folder.id)),
             ),
             onTap: () => setState(() {
               if (!_expanded.add(folder.id)) _expanded.remove(folder.id);
@@ -94,20 +93,7 @@ class _AlbumTargetPickerState extends State<AlbumTargetPicker> {
         indent(
           AlbumTreeRow(
             key: ValueKey('target-album-${album.key}'),
-            leading: SizedBox(
-              width: 32,
-              height: 32,
-              child: album.photos.isEmpty
-                  ? const Icon(Icons.photo_album_outlined)
-                  : PhotoTile(
-                      key: ValueKey(
-                        '${org.browser.imageGeneration}:${album.photos.first.key}',
-                      ),
-                      browser: org.browser,
-                      photo: album.photos.first,
-                      size: 32,
-                    ),
-            ),
+            leading: AlbumCover(browser: org.browser, album: album),
             title: context.albumName(album),
             subtitle: widget.canSelect(album)
                 ? (albums.where((a) => a.name == album.name).length > 1
@@ -158,18 +144,19 @@ class _AlbumTargetPickerState extends State<AlbumTargetPicker> {
           child: SizedBox(
             height: height,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
               child: Column(
                 children: [
                   ConstrainedBox(
                     constraints: BoxConstraints(maxHeight: height * .19),
                     child: SingleChildScrollView(
                       child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: 12),
+                        padding: const EdgeInsets.only(bottom: 12),
                         child: Text(
                           context.tr('选择目标相册'),
                           style: TextStyle(
                             fontSize: 19,
+                            letterSpacing: -.35,
                             height: 26 / 19,
                             fontWeight: FontWeight.w600,
                           ),
@@ -181,14 +168,7 @@ class _AlbumTargetPickerState extends State<AlbumTargetPicker> {
                     child: ListView(
                       key: const ValueKey('target-album-tree'),
                       children: [
-                        Text(
-                          context.tr('相册文件夹仅用于导航，请选择一个相册'),
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: Text(context.tr('根目录')),
-                        ),
+                        InsetHint(context.tr('相册文件夹仅用于导航，请选择一个相册')),
                         if (!ready) Text(context.tr('媒体或组织正在更新，请等待核对')),
                         if (ready) ...rows(rootFolder, 0, albums),
                         if (ready && !albums.any(widget.canSelect))
@@ -196,7 +176,7 @@ class _AlbumTargetPickerState extends State<AlbumTargetPicker> {
                       ],
                     ),
                   ),
-                  const Divider(height: 1),
+                  const Divider(height: 1, thickness: .5),
                   ConstrainedBox(
                     constraints: BoxConstraints(maxHeight: height * .23),
                     child: SingleChildScrollView(
@@ -210,15 +190,32 @@ class _AlbumTargetPickerState extends State<AlbumTargetPicker> {
                               Text(
                                 current == null
                                     ? (_selected == null
-                                          ? context.tr('当前目标：尚未选择')
+                                          ? context.tr('尚未选择目标')
                                           : context.tr('原目标已不可用，请重新选择'))
-                                    : context.tr('当前目标：{0}', [
+                                    : context.tr('目标：{0}', [
                                         context.albumName(current),
                                       ]),
+                                style: current != null
+                                    ? const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      )
+                                    : Theme.of(context).textTheme.bodySmall,
                               ),
-                              if (current != null) ...[
-                                Text(path(current)),
-                                Text(current.directory),
+                              if (current != null &&
+                                  albums.any(
+                                    (a) =>
+                                        a.key != current.key &&
+                                        a.name == current.name,
+                                  )) ...[
+                                Text(
+                                  path(current),
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                                Text(
+                                  current.directory,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
                               ],
                             ],
                           ),
@@ -234,6 +231,7 @@ class _AlbumTargetPickerState extends State<AlbumTargetPicker> {
                           child: Text(context.tr('取消')),
                         ),
                       ),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: FilledButton(
                           key: const ValueKey('use-target-album'),
@@ -250,7 +248,6 @@ class _AlbumTargetPickerState extends State<AlbumTargetPicker> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
                 ],
               ),
             ),

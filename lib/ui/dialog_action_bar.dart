@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'visual_style.dart';
+
 /// Presentation only. Callers retain ownership of confirmation and execution.
 class DialogActionBar extends StatelessWidget {
   const DialogActionBar({
@@ -80,7 +82,7 @@ class DialogActionBar extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!tonal) const Divider(),
+            if (!tonal) const Divider(height: .5, thickness: .5),
             if (vertical || dismiss == null || action == null)
               Column(
                 mainAxisSize: MainAxisSize.min,
@@ -88,7 +90,9 @@ class DialogActionBar extends StatelessWidget {
                 children: [
                   ?action,
                   if (action != null && dismiss != null)
-                    tonal ? const SizedBox(height: 8) : const Divider(),
+                    tonal
+                        ? const SizedBox(height: 8)
+                        : const Divider(height: .5, thickness: .5),
                   ?dismiss,
                 ],
               )
@@ -100,7 +104,7 @@ class DialogActionBar extends StatelessWidget {
                     Expanded(child: dismiss),
                     tonal
                         ? const SizedBox(width: 8)
-                        : const VerticalDivider(width: 1),
+                        : const VerticalDivider(width: .5, thickness: .5),
                     Expanded(child: action),
                   ],
                 ),
@@ -130,6 +134,9 @@ class PhotoTreeConfirmation extends StatelessWidget {
   final bool destructive;
   @override
   Widget build(BuildContext context) => Dialog(
+    shape: const RoundedRectangleBorder(
+      borderRadius: PhotoTreeStyle.panelRadius,
+    ),
     insetPadding: const EdgeInsets.all(24),
     constraints: const BoxConstraints(maxWidth: 340),
     clipBehavior: Clip.antiAlias,

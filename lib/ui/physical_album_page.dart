@@ -88,7 +88,12 @@ class _DirectorySelectionState extends State<_DirectorySelectionPage> {
             context.tr(
               '主共享存储 · Pictures/ 或 DCIM/\n填写实际目录路径，然后在系统选择器中选中同一目录。此步骤只授权和核对，不创建目录。',
             ),
+            style: TextStyle(
+              fontSize: 13,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
+          const SizedBox(height: 16),
           TextField(
             controller: path,
             enabled: !busy,
@@ -97,8 +102,10 @@ class _DirectorySelectionState extends State<_DirectorySelectionPage> {
               hintText: context.tr('Pictures/旅行/'),
             ),
           ),
+          const SizedBox(height: 8),
           if (message != null) Text(context.domainText(message!)),
           if (busy) const LinearProgressIndicator(),
+          const SizedBox(height: 24),
           FilledButton(
             onPressed: busy ? null : select,
             child: Text(context.tr('打开系统选择器并授权')),
@@ -180,7 +187,7 @@ class _PhysicalAlbumState extends State<PhysicalAlbumPage> {
               .path(widget.parent)
               .map(
                 (id) => id == rootFolder
-                    ? context.tr('根目录')
+                    ? context.tr('顶层')
                     : snapshot.folders[id]!.name,
               )
               .join(' / ')
@@ -192,15 +199,40 @@ class _PhysicalAlbumState extends State<PhysicalAlbumPage> {
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(context.tr('应用内归属：{0}', [parent])),
-            const SizedBox(height: 16),
             Text(
-              context.tr('真实父目录：{0}', [directory?.path ?? context.tr('尚未选择')]),
+              context.tr('选择相册归属的真实父目录，然后输入相册名称。'),
+              style: TextStyle(
+                fontSize: 13,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
-            TextButton(
-              onPressed: busy ? null : choose,
-              child: Text(context.tr('选择真实父目录')),
+            const SizedBox(height: 16),
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(context.tr('应用内归属：{0}', [parent])),
+                    const Divider(height: 24, thickness: .5),
+                    Text(
+                      context.tr('真实父目录：{0}', [
+                        directory?.path ?? context.tr('尚未选择'),
+                      ]),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: busy ? null : choose,
+                        child: Text(context.tr('选择真实父目录')),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
+            const SizedBox(height: 16),
             TextField(
               controller: name,
               // Preserve pasted/IME newlines for explicit domain rejection;
@@ -213,9 +245,14 @@ class _PhysicalAlbumState extends State<PhysicalAlbumPage> {
                 labelText: context.tr('新相册名称（1–64 个字符）'),
               ),
             ),
-            Text(context.tr('只创建这一个真实目录。同名文件或目录会拒绝，不合并、不自动改名。系统图库可能不显示空目录。')),
+            const SizedBox(height: 8),
+            Text(
+              context.tr('只创建这一个真实目录。同名文件或目录会拒绝，不合并、不自动改名。系统图库可能不显示空目录。'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
             if (message != null) Text(context.domainText(message!)),
             if (busy) const LinearProgressIndicator(),
+            const SizedBox(height: 24),
             FilledButton(
               onPressed: busy || directory == null ? null : create,
               child: Text(context.tr('确认建立真实相册')),
@@ -312,7 +349,7 @@ class _CreationReviewState extends State<CreationReviewPage> {
                     .path(id)
                     .map(
                       (key) => key == rootFolder
-                          ? context.tr('根目录')
+                          ? context.tr('顶层')
                           : snapshot.folders[key]!.name,
                     )
                     .join(' / '),
@@ -425,9 +462,9 @@ class CreationBlockNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) => organization.creationIssue == null
       ? const SizedBox.shrink()
-      : ListTile(
-          title: Text(context.domainText(organization.creationIssue!)),
-          trailing: TextButton(
+      : LibraryNotice(
+          content: Text(context.domainText(organization.creationIssue!)),
+          action: TextButton(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => CreationReviewPage(organization: organization),

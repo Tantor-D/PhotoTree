@@ -1,6 +1,72 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
+/// Observes the pointer without joining the child's gesture arena.
+class PhotoTreePressable extends StatefulWidget {
+  const PhotoTreePressable({required this.child, super.key});
+  final Widget child;
+
+  @override
+  State<PhotoTreePressable> createState() => _PhotoTreePressableState();
+}
+
+class _PhotoTreePressableState extends State<PhotoTreePressable>
+    with SingleTickerProviderStateMixin {
+  late final _scale = AnimationController.unbounded(vsync: this, value: 1);
+  int? _pointer;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pointer = null;
+      _scale.value = 1;
+    }
+  }
+
+  void _release(PointerEvent event) {
+    if (event.pointer != _pointer) return;
+    _pointer = null;
+    _scale.animateWith(
+      SpringSimulation(
+        const SpringDescription(mass: 1, stiffness: 600, damping: 40),
+        _scale.value,
+        1,
+        0,
+        snapToEnd: true,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: MediaQuery.disableAnimationsOf(context)
+        ? null
+        : (event) {
+            if (_pointer != null) return;
+            _pointer = event.pointer;
+            _scale.value = .96;
+          },
+    onPointerUp: _release,
+    onPointerCancel: _release,
+    child: AnimatedBuilder(
+      animation: _scale,
+      builder: (_, child) => Transform.scale(
+        scale: _scale.value,
+        transformHitTests: false,
+        child: child,
+      ),
+      child: widget.child,
+    ),
+  );
+
+  @override
+  void dispose() {
+    _scale.dispose();
+    super.dispose();
+  }
+}
+
 /// App-owned drag and return rules. Flutter supplies input, frames and drawing;
 /// this component contains no Android or device-brand behavior.
 class DragSpring extends StatefulWidget {
@@ -50,16 +116,31 @@ class _DragSpringState extends State<DragSpring>
         .toDouble();
   }
 
-  void _returnToOrigin() {
+  void _returnToOrigin([Offset velocity = Offset.zero]) {
     if (!_acceptInput) return;
     // Return from the displayed position. A fresh touch stops both simulations
     // before any drag threshold, so taking over never resets to the origin.
-    // The sample deliberately returns without adding fling momentum.
     if (_x.value != 0) {
-      _x.animateWith(SpringSimulation(widget.spring, _x.value, 0, 0));
+      _x.animateWith(
+        SpringSimulation(
+          widget.spring,
+          _x.value,
+          0,
+          velocity.dx.clamp(-1800.0, 1800.0),
+          snapToEnd: true,
+        ),
+      );
     }
     if (_y.value != 0) {
-      _y.animateWith(SpringSimulation(widget.spring, _y.value, 0, 0));
+      _y.animateWith(
+        SpringSimulation(
+          widget.spring,
+          _y.value,
+          0,
+          velocity.dy.clamp(-1800.0, 1800.0),
+          snapToEnd: true,
+        ),
+      );
     }
   }
 
@@ -110,7 +191,8 @@ class _DragSpringState extends State<DragSpring>
           behavior: HitTestBehavior.opaque,
           onPanDown: (_) => _stop(),
           onPanUpdate: _drag,
-          onPanEnd: (_) => _returnToOrigin(),
+          onPanEnd: (details) =>
+              _returnToOrigin(details.velocity.pixelsPerSecond),
           onPanCancel: _returnToOrigin,
           child: widget.child,
         ),

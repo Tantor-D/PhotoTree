@@ -20,6 +20,67 @@ void main() {
   }
 
   testWidgets(
+    'press feedback preserves the hit area and honors reduced motion',
+    (tester) async {
+      var calls = 0;
+      for (final reduced in [false, true]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(disableAnimations: reduced),
+              child: Center(
+                child: PhotoTreePressable(
+                  child: SizedBox.square(
+                    dimension: 48,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => calls++,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final button = find.byType(PhotoTreePressable);
+        final transform = find.descendant(
+          of: button,
+          matching: find.byType(Transform),
+        );
+        double scale() =>
+            tester.widget<Transform>(transform).transform.storage.first;
+        final touch = await tester.startGesture(
+          tester.getTopLeft(button) + const Offset(.5, .5),
+        );
+        await tester.pump();
+        expect(scale(), reduced ? 1 : .96);
+        expect(tester.getSize(button), const Size.square(48));
+        await touch.up();
+        await tester.pumpAndSettle();
+        expect(scale(), 1);
+        final cancel = await tester.startGesture(tester.getCenter(button));
+        await cancel.cancel();
+        await tester.pumpAndSettle();
+        expect(scale(), 1);
+      }
+      expect(calls, 2);
+    },
+  );
+
+  testWidgets('a flick carries momentum before reversing', (tester) async {
+    await showSample(tester);
+    final card = find.byKey(cardKey);
+    final origin = tester.getCenter(card);
+    await tester.fling(card, const Offset(100, 0), 1200);
+    await tester.pump();
+    final released = tester.getCenter(card);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(tester.getCenter(card).dx, greaterThan(released.dx));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(card), origin);
+  });
+
+  testWidgets(
     'touch stops the return and dragging continues from that position',
     (tester) async {
       await showSample(tester);

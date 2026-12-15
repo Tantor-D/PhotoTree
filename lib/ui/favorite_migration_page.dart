@@ -98,56 +98,84 @@ class _FavoriteMigrationPageState extends State<FavoriteMigrationPage> {
             body: SafeArea(
               child: Column(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      favorites.systemMode
-                          ? context.tr('旧收藏和恢复记录不会自动写入系统。请选择要添加的照片；不取消系统已有收藏。')
-                          : context.tr('系统相册互通尚未验证。现有应用内收藏保留，暂不能迁移到系统。'),
-                    ),
-                  ),
-                  if (favorites.systemRequestPending)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Column(
-                        children: [
-                          Text(
-                            context.tr(
-                              '系统收藏请求尚未确认结束，相关操作已暂停。核对只读取请求状态，不会再次提交收藏。',
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: favorites.checkingSystemRequest
-                                ? null
-                                : favorites.reconcileSystemRequest,
-                            child: Text(
-                              favorites.checkingSystemRequest
-                                  ? context.tr('正在核对…')
-                                  : context.tr('核对未决收藏请求'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (favorites.migrationUnavailableCount > 0)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Text(
-                        context.tr('{0} 项暂不可访问或尚未匹配；记录保留。', [
-                          favorites.migrationUnavailableCount,
-                        ]),
-                      ),
-                    ),
-                  if (_message != null)
-                    Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Text(context.domainText(_message!)),
-                    ),
-                  if (_applying) const LinearProgressIndicator(),
                   Expanded(
-                    child: candidates.isEmpty
-                        ? Center(child: Text(context.tr('当前没有可选择的旧收藏或恢复记录')))
-                        : ListView.builder(
+                    child: CustomScrollView(
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: Column(
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Text(
+                                  favorites.systemMode
+                                      ? context.tr(
+                                          '旧收藏和恢复记录不会自动写入系统。请选择要添加的照片；不取消系统已有收藏。',
+                                        )
+                                      : context.tr(
+                                          '系统相册互通尚未验证。现有应用内收藏保留，暂不能迁移到系统。',
+                                        ),
+                                ),
+                              ),
+                              if (favorites.systemRequestPending)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      Text(
+                                        context.tr(
+                                          '系统收藏请求尚未确认结束，相关操作已暂停。核对只读取请求状态，不会再次提交收藏。',
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed:
+                                            favorites.checkingSystemRequest
+                                            ? null
+                                            : favorites.reconcileSystemRequest,
+                                        child: Text(
+                                          favorites.checkingSystemRequest
+                                              ? context.tr('正在核对…')
+                                              : context.tr('核对未决收藏请求'),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              if (favorites.migrationUnavailableCount > 0)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                  ),
+                                  child: Text(
+                                    context.tr('{0} 项暂不可访问或尚未匹配；记录保留。', [
+                                      favorites.migrationUnavailableCount,
+                                    ]),
+                                  ),
+                                ),
+                              if (_message != null)
+                                Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Text(context.domainText(_message!)),
+                                ),
+                              if (_applying) const LinearProgressIndicator(),
+                            ],
+                          ),
+                        ),
+                        if (candidates.isEmpty)
+                          SliverFillRemaining(
+                            hasScrollBody: false,
+                            child: Center(
+                              child: Text(context.tr('当前没有可选择的旧收藏或恢复记录')),
+                            ),
+                          )
+                        else
+                          SliverList.separated(
+                            separatorBuilder: (_, _) => const Divider(
+                              height: .5,
+                              thickness: .5,
+                              indent: 72,
+                            ),
                             itemCount: candidates.length,
                             itemBuilder: (context, index) {
                               final photo = candidates[index];
@@ -159,6 +187,14 @@ class _FavoriteMigrationPageState extends State<FavoriteMigrationPage> {
                               final savedOutcome = favorites
                                   .snapshot
                                   .migrationOutcomes[identity];
+                              final ms = photo.timeMs;
+                              final date = ms > 0 && ms <= 8640000000000000
+                                  ? MaterialLocalizations.of(
+                                      context,
+                                    ).formatShortDate(
+                                      DateTime.fromMillisecondsSinceEpoch(ms),
+                                    )
+                                  : context.tr('日期未知');
                               return CheckboxListTile(
                                 key: ValueKey(identity),
                                 value: _selected.contains(identity),
@@ -169,19 +205,24 @@ class _FavoriteMigrationPageState extends State<FavoriteMigrationPage> {
                                             : _selected.remove(identity);
                                       })
                                     : null,
-                                secondary: SizedBox(
-                                  width: 48,
-                                  height: 48,
-                                  child: PhotoTile(
-                                    key: ValueKey(
-                                      '${browser.imageGeneration}:${photo.key}',
+                                secondary: ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: SizedBox(
+                                    width: 44,
+                                    height: 44,
+                                    child: PhotoTile(
+                                      key: ValueKey(
+                                        '${browser.imageGeneration}:${photo.key}',
+                                      ),
+                                      browser: browser,
+                                      photo: photo,
+                                      size: 44,
                                     ),
-                                    browser: browser,
-                                    photo: photo,
-                                    size: 48,
                                   ),
                                 ),
-                                title: Text(context.tr('照片 {0}', [photo.id])),
+                                title: Text(
+                                  '${context.albumNameOfDirectory(photo.directory)} · $date',
+                                ),
                                 subtitle: Text(
                                   '${switch (photo.systemFavorite) {
                                     true => context.tr('当前已是系统收藏'),
@@ -196,6 +237,8 @@ class _FavoriteMigrationPageState extends State<FavoriteMigrationPage> {
                               );
                             },
                           ),
+                      ],
+                    ),
                   ),
                   Padding(
                     padding: const EdgeInsets.all(16),

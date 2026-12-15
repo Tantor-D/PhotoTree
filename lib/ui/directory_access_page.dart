@@ -102,7 +102,7 @@ class _DirectoryAccessPageState extends State<DirectoryAccessPage>
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
           children: [
-            GlassSurface(
+            Card(
               child: Padding(
                 padding: const EdgeInsets.all(18),
                 child: Column(
@@ -110,19 +110,7 @@ class _DirectoryAccessPageState extends State<DirectoryAccessPage>
                   children: [
                     Row(
                       children: [
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: colors.primaryContainer,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(10),
-                            child: Icon(
-                              Icons.folder_outlined,
-                              color: colors.onPrimaryContainer,
-                            ),
-                          ),
-                        ),
+                        const SettingsIcon(Icons.folder_rounded),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(name, style: theme.textTheme.titleMedium),
@@ -136,18 +124,7 @@ class _DirectoryAccessPageState extends State<DirectoryAccessPage>
                       widget.directory.path,
                       style: theme.textTheme.bodyMedium,
                     ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
-            Card(
-              margin: EdgeInsets.zero,
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+                    const Divider(height: 32, thickness: .5),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -223,12 +200,6 @@ class _DirectoryAccessPageState extends State<DirectoryAccessPage>
               label: Text(context.tr('重新核对')),
             ),
             const SizedBox(height: 8),
-            Text(
-              context.tr('授权仅用于访问此目录，不改变相册分类。'),
-              style: theme.textTheme.bodySmall,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
             ExpansionTile(
               tilePadding: const EdgeInsets.symmetric(horizontal: 4),
               childrenPadding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
@@ -240,6 +211,11 @@ class _DirectoryAccessPageState extends State<DirectoryAccessPage>
                 style: theme.textTheme.titleSmall,
               ),
               children: [
+                Text(
+                  context.tr('授权仅用于访问此目录，不改变相册分类。'),
+                  style: theme.textTheme.bodySmall,
+                ),
+                const SizedBox(height: 8),
                 Text(
                   context.tr('请选择与上方路径完全一致的本地目录。'),
                   style: theme.textTheme.bodySmall,
@@ -268,7 +244,7 @@ class _DirectoryAccessPageState extends State<DirectoryAccessPage>
     final theme = Theme.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: theme.scaffoldBackgroundColor,
+        color: theme.colorScheme.onSurface.withValues(alpha: .05),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Padding(

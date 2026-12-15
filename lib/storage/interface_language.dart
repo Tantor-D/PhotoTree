@@ -1,7 +1,7 @@
 import 'dart:io';
 
 enum InterfaceLanguage {
-  system('跟随系统 / System default'),
+  system('跟随系统'),
   chinese('简体中文'),
   english('English');
 

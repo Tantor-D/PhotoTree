@@ -38,15 +38,24 @@ class BackupHomePage extends StatelessWidget {
         String subtitle,
         IconData icon,
         VoidCallback? action,
-      ) => Card(
-        child: ListTile(
-          contentPadding: const EdgeInsets.all(16),
-          minVerticalPadding: 16,
-          leading: Icon(icon),
-          title: Text(title),
-          subtitle: Text(subtitle),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: action,
+      ) => ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        leading: SettingsIcon(icon),
+        title: Text(title),
+        subtitle: Text(subtitle),
+        trailing: PhotoTreeStyle.disclosureChevron(
+          Theme.of(context).colorScheme,
+        ),
+        onTap: action,
+      );
+      Widget group(Widget first, Widget second) => Card(
+        margin: EdgeInsets.zero,
+        child: Column(
+          children: [
+            first,
+            const Divider(height: .5, thickness: .5, indent: 60, endIndent: 0),
+            second,
+          ],
         ),
       );
       return Scaffold(
@@ -56,11 +65,8 @@ class BackupHomePage extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              Text(
-                context.tr('保护你的整理成果'),
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
               BackupNotice(context.tr('保存相册分类与 PhotoTree 收藏。原始图片和视频需要另行备份。')),
+              const SizedBox(height: 16),
               if (restore.blocked) ...[
                 BackupNotice(
                   restore.status ?? context.tr('私有数据恢复受阻；记录已保留。'),
@@ -73,64 +79,79 @@ class BackupHomePage extends StatelessWidget {
                   child: Text(context.tr('查看并重试恢复')),
                 ),
               ] else ...[
-                task(
-                  context.tr('导出备份'),
-                  context.tr('保存当前分类与应用内收藏'),
-                  Icons.save_alt,
-                  restore.busy ? null : () => open(BackupPage(backup: backup)),
-                ),
-                task(
-                  context.tr('从备份恢复'),
-                  context.tr('选择文件，核对后替换当前应用数据'),
-                  Icons.restore,
-                  restore.busy
-                      ? null
-                      : () => open(RestorePage(restore: restore)),
+                group(
+                  task(
+                    context.tr('导出备份'),
+                    context.tr('保存当前分类与应用内收藏'),
+                    Icons.save_alt,
+                    restore.busy
+                        ? null
+                        : () => open(BackupPage(backup: backup)),
+                  ),
+                  task(
+                    context.tr('从备份恢复'),
+                    context.tr('选择文件，核对后替换当前应用数据'),
+                    Icons.restore,
+                    restore.busy
+                        ? null
+                        : () => open(RestorePage(restore: restore)),
+                  ),
                 ),
                 const SizedBox(height: 16),
-                task(
-                  context.tr('处理待关联记录'),
-                  albums + favorites == 0
-                      ? context.tr('暂无待处理记录')
-                      : context.tr('{0} 个相册 · {1} 条收藏待关联', [albums, favorites]),
-                  Icons.link,
-                  restore.busy
-                      ? null
-                      : () => open(
-                          RestorePage(
-                            restore: restore,
-                            intent: RestoreIntent.pending,
+                group(
+                  task(
+                    context.tr('处理待关联记录'),
+                    albums + favorites == 0
+                        ? context.tr('暂无待处理记录')
+                        : context.tr('{0} 个相册 · {1} 条收藏待关联', [
+                            albums,
+                            favorites,
+                          ]),
+                    Icons.link,
+                    restore.busy
+                        ? null
+                        : () => open(
+                            RestorePage(
+                              restore: restore,
+                              intent: RestoreIntent.pending,
+                            ),
                           ),
-                        ),
-                ),
-                task(
-                  context.tr('回滚私有数据'),
-                  restore.hasRollback
-                      ? context.tr('查看最近一次私有恢复或关联操作前的副本')
-                      : context.tr('暂无副本；成功恢复或关联后可用'),
-                  Icons.history,
-                  restore.busy || !restore.hasRollback
-                      ? null
-                      : () => open(
-                          RestorePage(
-                            restore: restore,
-                            intent: RestoreIntent.rollback,
+                  ),
+                  task(
+                    context.tr('回滚私有数据'),
+                    restore.hasRollback
+                        ? context.tr('查看最近一次私有恢复或关联操作前的副本')
+                        : context.tr('暂无副本；成功恢复或关联后可用'),
+                    Icons.history,
+                    restore.busy || !restore.hasRollback
+                        ? null
+                        : () => open(
+                            RestorePage(
+                              restore: restore,
+                              intent: RestoreIntent.rollback,
+                            ),
                           ),
-                        ),
+                  ),
                 ),
               ],
-              ExpansionTile(
-                title: Text(context.tr('备份保护哪些内容？')),
-                children: [
-                  Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text(
-                      context.tr(
-                        '包含相册文件夹、分类关系、顺序、相册映射及应用内收藏记录。\n不包含原始媒体、应用设置或真实操作历史；恢复与回滚不撤销文件移动或删除，也不修改系统相册收藏。',
+              const SizedBox(height: 16),
+              Card(
+                margin: EdgeInsets.zero,
+                child: ExpansionTile(
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  title: Text(context.tr('备份保护哪些内容？')),
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                        context.tr(
+                          '包含相册文件夹、分类关系、顺序、相册映射及应用内收藏记录。\n不包含原始媒体、应用设置或真实操作历史；恢复与回滚不撤销文件移动或删除，也不修改系统相册收藏。',
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),

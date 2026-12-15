@@ -45,7 +45,7 @@ class _FolderTargetPickerState extends State<FolderTargetPicker> {
       _directoryRevision == org.directoryRevision;
 
   String label(String id) =>
-      id == rootFolder ? context.tr('根目录') : _snapshot.folders[id]!.name;
+      id == rootFolder ? context.tr('顶层') : _snapshot.folders[id]!.name;
   String? disabledReason(String id) {
     if (id == widget.currentParent) return context.tr('当前位置');
     if (widget.movingFolderId != null &&
@@ -89,11 +89,7 @@ class _FolderTargetPickerState extends State<FolderTargetPicker> {
                           if (!_expanded.add(id)) _expanded.remove(id);
                         })
                       : null,
-                  icon: Icon(
-                    _expanded.contains(id)
-                        ? Icons.expand_more
-                        : Icons.chevron_right,
-                  ),
+                  icon: FolderDisclosure(_expanded.contains(id)),
                 ),
         ),
       ),
@@ -129,7 +125,7 @@ class _FolderTargetPickerState extends State<FolderTargetPicker> {
           child: SizedBox(
             height: height,
             child: Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
               child: Column(
                 children: [
                   Expanded(
@@ -140,23 +136,21 @@ class _FolderTargetPickerState extends State<FolderTargetPicker> {
                           context.tr('移到相册文件夹'),
                           style: TextStyle(
                             fontSize: 19,
+                            letterSpacing: -.35,
                             height: 26 / 19,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 8),
                         Text(widget.movingName),
-                        Text(
-                          context.tr('只改变应用内分类，不移动手机文件'),
-                          style: TextStyle(fontSize: 12),
-                        ),
+                        InsetHint(context.tr('只改变应用内分类，不移动手机文件')),
                         const SizedBox(height: 12),
                         if (!ready) Text(context.tr('归类目标或来源已变化，请取消后重新选择')),
                         ...rows(rootFolder, 0),
                       ],
                     ),
                   ),
-                  const Divider(height: 1),
+                  const Divider(height: 1, thickness: .5),
                   ConstrainedBox(
                     constraints: BoxConstraints(maxHeight: height * .22),
                     child: SingleChildScrollView(
@@ -168,13 +162,19 @@ class _FolderTargetPickerState extends State<FolderTargetPicker> {
                             !ready
                                 ? context.tr('原目标已不可用')
                                 : _selected == null
-                                ? context.tr('当前目标：尚未选择')
-                                : context.tr('当前目标：{0}', [
+                                ? context.tr('尚未选择目标')
+                                : context.tr('目标：{0}', [
                                     _snapshot
                                         .path(_selected!)
                                         .map(label)
                                         .join(' / '),
                                   ]),
+                            style: valid
+                                ? const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  )
+                                : Theme.of(context).textTheme.bodySmall,
                           ),
                         ),
                       ),
@@ -191,6 +191,7 @@ class _FolderTargetPickerState extends State<FolderTargetPicker> {
                           child: Text(context.tr('取消')),
                         ),
                       ),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: FilledButton(
                           key: const ValueKey('use-target-folder'),

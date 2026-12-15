@@ -100,7 +100,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('移到文件夹'));
       await t.pumpAndSettle();
-      expect(find.text('根目录'), findsOneWidget);
+      expect(find.text('顶层'), findsOneWidget);
       expect(find.text('Trip'), findsWidgets);
       await t.tap(find.byKey(ValueKey('target-$folder')));
       await t.pumpAndSettle();
@@ -198,6 +198,8 @@ void main() {
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
     await t.tap(find.byKey(const ValueKey('album-panel-toggle')));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byTooltip('新建'));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('新建'));
     await t.pumpAndSettle();
@@ -316,7 +318,7 @@ void main() {
       await openDissolution(t, 'Trip');
       expect(find.textContaining('直接子文件夹：1 个'), findsOneWidget);
       expect(find.textContaining('归类相册：1 个'), findsOneWidget);
-      expect(find.textContaining('保留相册，移到上一级：根目录'), findsOneWidget);
+      expect(find.textContaining('保留相册，移到上一级：顶层'), findsOneWidget);
       await t.tap(find.text('取消'));
       await t.pumpAndSettle();
       expect(org.snapshot, same(before));
@@ -383,6 +385,8 @@ void main() {
     (t) async {
       await initialize();
       await show(t);
+      await t.ensureVisible(find.byTooltip('新建'));
+      await t.pumpAndSettle();
       await t.tap(find.byTooltip('新建'));
       await t.pumpAndSettle();
       await t.tap(find.text('相册文件夹'));
@@ -433,6 +437,8 @@ void main() {
       await t.pumpAndSettle();
       addTearDown(t.view.resetViewInsets);
       for (var i = 0; i < 10; i++) {
+        await t.ensureVisible(find.byTooltip('新建'));
+        await t.pumpAndSettle();
         await t.tap(find.byTooltip('新建'));
         await t.pumpAndSettle();
         await t.tap(find.text('相册文件夹'));

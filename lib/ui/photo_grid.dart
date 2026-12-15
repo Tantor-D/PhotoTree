@@ -20,6 +20,7 @@ import 'photo_viewer.dart';
 import 'thumbnail_images.dart';
 import 'video_playback.dart';
 import 'visual_style.dart';
+import 'motion.dart';
 import '../dev/acceptance_trace.dart';
 
 enum GridDensity { comfortable, compact, dense }
@@ -43,6 +44,8 @@ class PhotoGrid extends StatefulWidget {
     this.onDensityChanged,
     this.scopeTitle,
     this.navigationButton,
+    this.onPanelDragUpdate,
+    this.onPanelDragEnd,
     this.menuButton,
     this.glassEnabled = true,
     this.emptyContent,
@@ -57,6 +60,8 @@ class PhotoGrid extends StatefulWidget {
   final ValueChanged<GridDensity>? onDensityChanged;
   final String? scopeTitle;
   final Widget? navigationButton, menuButton;
+  final GestureDragUpdateCallback? onPanelDragUpdate;
+  final ValueChanged<double>? onPanelDragEnd;
   final bool glassEnabled;
   final Widget? emptyContent;
   @override
@@ -164,7 +169,10 @@ class _PhotoGridState extends State<PhotoGrid>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) _cancelGridBlur();
+    if (state != AppLifecycleState.resumed) {
+      _finishPanelSwipe(0);
+      _cancelGridBlur();
+    }
   }
 
   @override
@@ -363,6 +371,10 @@ class _PhotoGridState extends State<PhotoGrid>
   @override
   void didUpdateWidget(covariant PhotoGrid oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_panelSwipe &&
+        (widget.onPanelDragUpdate == null || _selecting || _multiTouch)) {
+      _finishPanelSwipe(0, fallback: oldWidget.onPanelDragEnd);
+    }
     if (!identical(oldWidget.browser, widget.browser)) {
       oldWidget.browser.removeListener(_blurAccessChanged);
       widget.browser.addListener(_blurAccessChanged);
@@ -393,6 +405,7 @@ class _PhotoGridState extends State<PhotoGrid>
     // recognition keeps the remaining finger inert until the whole sequence ends.
     _stopSweep();
     _blockedSequence = true;
+    _finishPanelSwipe(0);
     _multiTouch = true;
     _pinchGeneration = widget.browser.generation;
     if (_scroll.hasClients) _scroll.position.hold(() {});
@@ -526,6 +539,7 @@ class _PhotoGridState extends State<PhotoGrid>
 
   @override
   void dispose() {
+    _finishPanelSwipe(0);
     _minute?.cancel();
     _blurEpoch++;
     _blurSettle?.cancel();
@@ -550,7 +564,9 @@ class _PhotoGridState extends State<PhotoGrid>
       (Theme.of(context).textTheme.labelMedium ?? const TextStyle()).copyWith(
         fontSize: 14,
         fontWeight: FontWeight.w600,
-        height: 19 / 14,
+        letterSpacing: -.2,
+        height: 20 / 14,
+        fontFeatures: PhotoTreeStyle.tabularFigures,
       );
 
   Locale? _lastLocale;
@@ -624,7 +640,7 @@ class _PhotoGridState extends State<PhotoGrid>
         textDirection: Directionality.of(context),
         textScaler: textScaler,
       )..layout(maxWidth: math.max(1, width - 24));
-      final headerHeight = math.max(28.0, painter.height + 10);
+      final headerHeight = math.max(34.0, painter.height + 14);
       painter.dispose();
       rows.add(_Row(offset, headerHeight, label, const []));
       offset += headerHeight;
@@ -998,9 +1014,9 @@ class _PhotoGridState extends State<PhotoGrid>
     final browser = widget.browser;
     if (browser.phase == BrowsePhase.checking) return context.tr('正在核对媒体权限');
     if (browser.phase == BrowsePhase.loading) {
-      return browser.updating
-          ? context.tr('更新中 · 上次 {0} 项', [count])
-          : context.tr('读取中 · 已加载 {0} 项', [count]);
+      return context.tr(browser.updating ? '正在更新 · {0}' : '正在加载 · {0}', [
+        context.mediaCountText(count),
+      ]);
     }
     if (browser.phase == BrowsePhase.denied ||
         browser.phase == BrowsePhase.idle) {
@@ -1008,9 +1024,10 @@ class _PhotoGridState extends State<PhotoGrid>
     }
     if (browser.phase == BrowsePhase.failed) return context.tr('媒体读取失败');
     if (count == 0 && widget.emptyContent != null) return context.tr('目录状态');
-    return browser.access == PhotoAccess.limited
-        ? context.tr('{0} 项 · 访问范围受限', [count])
-        : context.tr('{0} 项', [count]);
+    return context.mediaCountText(
+      count,
+      limited: browser.access == PhotoAccess.limited,
+    );
   }
 
   Widget _gridGlass({required Widget child}) => ListenableBuilder(
@@ -1018,79 +1035,152 @@ class _PhotoGridState extends State<PhotoGrid>
     child: child,
     builder: (context, child) => GlassSurface(
       enabled: widget.glassEnabled && !_gridBlurSuspended,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: PhotoTreeStyle.toolbarRadius,
       child: child!,
     ),
   );
 
+  bool _panelSwipe = false;
+
+  void _finishPanelSwipe(double velocity, {ValueChanged<double>? fallback}) {
+    if (!_panelSwipe) return;
+    _panelSwipe = false;
+    (widget.onPanelDragEnd ?? fallback)?.call(velocity);
+  }
+
+  Widget _panelGesture(Widget child) {
+    final enabled =
+        !_selecting &&
+        !_multiTouch &&
+        !_viewerOpen &&
+        widget.onPanelDragUpdate != null;
+    return RawGestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      gestures: {
+        if (enabled)
+          _PanelDragRecognizer:
+              GestureRecognizerFactoryWithHandlers<_PanelDragRecognizer>(
+                _PanelDragRecognizer.new,
+                (drag) {
+                  drag
+                    ..gestureSettings = MediaQuery.maybeGestureSettingsOf(
+                      context,
+                    )
+                    ..dragStartBehavior = DragStartBehavior.down
+                    ..onStart = (_) {
+                      _panelSwipe = !_blockedSequence && !_multiTouch;
+                    }
+                    ..onUpdate = (details) {
+                      if (_panelSwipe && !_blockedSequence && !_multiTouch) {
+                        widget.onPanelDragUpdate?.call(details);
+                      }
+                    }
+                    ..onEnd = (details) {
+                      _finishPanelSwipe(details.primaryVelocity ?? 0);
+                    }
+                    ..onCancel = () => _finishPanelSwipe(0);
+                },
+              ),
+      },
+      child: child,
+    );
+  }
+
+  static const _selectStyle = TextStyle(
+    fontSize: 13,
+    height: 18 / 13,
+    fontWeight: FontWeight.w600,
+  );
+
   Widget _scopeBar(List<Photo> photos) {
+    final colors = Theme.of(context).colorScheme;
     final enabled =
         widget.browser.phase == BrowsePhase.ready && photos.isNotEmpty;
     final title = _selecting
-        ? context.tr('已选 {0} 项', [_selectedPhotos.length])
+        ? context.tr('已选 {0} 项', [formatCount(_selectedPhotos.length)])
         : widget.scopeTitle!;
+    final summary = _selecting
+        ? context.selectionSummary(
+            photos.where((p) => _selectedPhotos.contains(p.key)),
+            mixedOnly: true,
+          )
+        : _countLabel(photos.length);
+    final fill = colors.onSurface.withValues(
+      alpha: colors.brightness == Brightness.dark ? .10 : .055,
+    );
     return _gridGlass(
       child: Padding(
         padding: const EdgeInsets.all(4),
         child: Row(
           children: [
             if (widget.navigationButton != null)
-              SizedBox(width: 48, child: widget.navigationButton),
+              SizedBox(
+                width: 48,
+                child: PhotoTreePressable(child: widget.navigationButton!),
+              ),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Tooltip(
-                      message: title,
-                      child: Text(
-                        title,
-                        maxLines:
-                            MediaQuery.textScalerOf(context).scale(17) > 22
-                            ? 2
-                            : 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                          height: 22 / 17,
+                child: AnimatedSwitcher(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 150),
+                  layoutBuilder: (current, previous) => Stack(
+                    alignment: Alignment.centerLeft,
+                    children: [...previous, ?current],
+                  ),
+                  child: Column(
+                    key: ValueKey(_selecting),
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Tooltip(
+                        message: title,
+                        child: Text(
+                          title,
+                          maxLines:
+                              MediaQuery.textScalerOf(context).scale(17) > 22
+                              ? 2
+                              : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontFeatures: PhotoTreeStyle.tabularFigures,
+                            fontWeight: FontWeight.w600,
+                            height: 22 / 17,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _selecting
-                          ? context.selectionSummary(
-                              photos.where(
-                                (p) => _selectedPhotos.contains(p.key),
-                              ),
-                            )
-                          : _countLabel(photos.length),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 17 / 12,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+                      if (summary.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          summary,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontFeatures: PhotoTreeStyle.tabularFigures,
+                            height: 17 / 12,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ),
             if (_selecting) ...[
-              IconButton(
-                tooltip: context.tr('退出选择'),
-                onPressed: _toggleSelection,
-                icon: const Icon(Icons.close),
-              ),
               Tooltip(
                 message: context.tr('全选当前列表'),
                 child: TextButton(
                   style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    textStyle: _selectStyle,
+                    foregroundColor: colors.primary,
                   ),
                   onPressed: enabled
                       ? () => setState(
@@ -1101,15 +1191,59 @@ class _PhotoGridState extends State<PhotoGrid>
                   child: Text(context.tr('全选')),
                 ),
               ),
+              PhotoTreePressable(
+                child: IconButton(
+                  tooltip: context.tr('退出选择'),
+                  padding: EdgeInsets.zero,
+                  onPressed: _toggleSelection,
+                  icon: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: fill,
+                    ),
+                    child: const Icon(Icons.close_rounded, size: 18),
+                  ),
+                ),
+              ),
             ] else ...[
               if (widget.physical != null)
-                IconButton(
-                  tooltip: context.tr('选择媒体'),
-                  onPressed: enabled ? _toggleSelection : null,
-                  icon: const Icon(Icons.check_box_outlined, size: 22),
+                PhotoTreePressable(
+                  child: Tooltip(
+                    message: context.tr('选择媒体'),
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        padding: EdgeInsets.zero,
+                      ),
+                      onPressed: enabled ? _toggleSelection : null,
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 34),
+                        padding: const EdgeInsets.symmetric(horizontal: 13),
+                        decoration: BoxDecoration(
+                          color: fill,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Center(
+                          widthFactor: 1,
+                          heightFactor: 1,
+                          child: Text(
+                            context.tr('选择'),
+                            style: _selectStyle.copyWith(
+                              color: colors.onSurface,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               if (widget.menuButton != null)
-                SizedBox(width: 48, child: widget.menuButton),
+                SizedBox(
+                  width: 48,
+                  child: PhotoTreePressable(child: widget.menuButton!),
+                ),
             ],
           ],
         ),
@@ -1128,7 +1262,7 @@ class _PhotoGridState extends State<PhotoGrid>
         child: Text(_selecting ? context.tr('退出选择') : context.tr('选择媒体')),
       ),
       if (_selecting) ...[
-        Text(context.tr('已选 {0} 项', [_selectedPhotos.length])),
+        Text(context.tr('已选 {0} 项', [formatCount(_selectedPhotos.length)])),
         TextButton(
           style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
           onPressed: () =>
@@ -1155,26 +1289,34 @@ class _PhotoGridState extends State<PhotoGrid>
         child: Row(
           children: [
             Expanded(
-              child: TextButton.icon(
-                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                onPressed: enabled
-                    ? () => _operation(selected(), PhysicalKind.move)
-                    : null,
-                icon: const Icon(Icons.drive_file_move_outline),
-                label: Text(context.tr('移动')),
+              child: PhotoTreePressable(
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: enabled
+                      ? () => _operation(selected(), PhysicalKind.move)
+                      : null,
+                  icon: const Icon(Icons.drive_file_move_outlined),
+                  label: Text(context.tr('移动')),
+                ),
               ),
             ),
+            const SizedBox(
+              height: 22,
+              child: VerticalDivider(width: 1, thickness: .5),
+            ),
             Expanded(
-              child: TextButton.icon(
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                  foregroundColor: Theme.of(context).colorScheme.error,
+              child: PhotoTreePressable(
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                  onPressed: enabled
+                      ? () => _operation(selected(), PhysicalKind.delete)
+                      : null,
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  label: Text(context.tr('删除')),
                 ),
-                onPressed: enabled
-                    ? () => _operation(selected(), PhysicalKind.delete)
-                    : null,
-                icon: const Icon(Icons.delete_outline),
-                label: Text(context.tr('删除')),
               ),
             ),
           ],
@@ -1220,166 +1362,148 @@ class _PhotoGridState extends State<PhotoGrid>
           onRefresh: () async {
             if (!_blockedSequence) await widget.browser.refresh();
           },
-          child: KeyedSubtree(
-            key: ValueKey(_layoutRevision),
-            child: ListView.builder(
-              key: const ValueKey('photo-grid'),
-              padding: EdgeInsets.zero,
-              controller: _scroll,
-              physics: _multiTouch
-                  ? const NeverScrollableScrollPhysics()
-                  : const AlwaysScrollableScrollPhysics(),
-              scrollCacheExtent: ScrollCacheExtent.pixels(
-                constraints.maxHeight,
-              ),
-              itemCount: _rows.length,
-              // Deep anchor restoration must not lay out every preceding tile.
-              // Headers, media rows and insets already have exact extents.
-              itemExtentBuilder: (index, _) =>
-                  index < _rows.length ? _rows[index].extent : null,
-              itemBuilder: (context, index) {
-                final row = _rows[index];
-                if (row.day != null) {
+          child: _DensitySettle(
+            columns: columns,
+            child: KeyedSubtree(
+              key: ValueKey(_layoutRevision),
+              child: ListView.builder(
+                key: const ValueKey('photo-grid'),
+                padding: EdgeInsets.zero,
+                controller: _scroll,
+                physics: _multiTouch
+                    ? const NeverScrollableScrollPhysics()
+                    : const BouncingScrollPhysics(
+                        parent: AlwaysScrollableScrollPhysics(),
+                      ),
+                scrollCacheExtent: ScrollCacheExtent.pixels(
+                  constraints.maxHeight,
+                ),
+                itemCount: _rows.length,
+                // Deep anchor restoration must not lay out every preceding tile.
+                // Headers, media rows and insets already have exact extents.
+                itemExtentBuilder: (index, _) =>
+                    index < _rows.length ? _rows[index].extent : null,
+                itemBuilder: (context, index) {
+                  final row = _rows[index];
+                  if (row.day != null) {
+                    return SizedBox(
+                      height: row.extent,
+                      child: Align(
+                        alignment: Alignment.bottomLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 5),
+                          child: Text(row.day!, style: _dateStyle),
+                        ),
+                      ),
+                    );
+                  }
                   return SizedBox(
                     height: row.extent,
                     child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Text(row.day!, style: _dateStyle),
-                      ),
-                    ),
-                  );
-                }
-                return SizedBox(
-                  height: row.extent,
-                  child: Align(
-                    alignment: Alignment.topLeft,
-                    child: Row(
-                      children: [
-                        for (var i = 0; i < row.photos.length; i++) ...[
-                          if (i > 0) const SizedBox(width: _gap),
-                          SizedBox(
-                            width: cell,
-                            height: cell,
-                            child: GestureDetector(
-                              key: _tileKeys.putIfAbsent(
-                                row.photos[i].key,
-                                GlobalKey.new,
-                              ),
-                              onTap: () => _selecting
-                                  ? _select(row.photos[i])
-                                  : _open(row.photos[i], photos),
-                              // Both axes compete with the parent scroll at the
-                              // same threshold. Only selection mode claims drags;
-                              // title/blank-space drags still reach the list.
-                              dragStartBehavior: DragStartBehavior.down,
-                              onHorizontalDragStart: !_selecting
-                                  ? null
-                                  : (details) => _startSweep(
-                                      row.photos[i],
-                                      details.globalPosition,
-                                    ),
-                              onVerticalDragStart: !_selecting
-                                  ? null
-                                  : (details) => _startSweep(
-                                      row.photos[i],
-                                      details.globalPosition,
-                                    ),
-                              onHorizontalDragUpdate: !_selecting
-                                  ? null
-                                  : (details) =>
-                                        _sweepTo(details.globalPosition),
-                              onVerticalDragUpdate: !_selecting
-                                  ? null
-                                  : (details) =>
-                                        _sweepTo(details.globalPosition),
-                              onLongPressStart: widget.physical == null
-                                  ? null
-                                  : (details) => _startSweep(
-                                      row.photos[i],
-                                      details.globalPosition,
-                                    ),
-                              child: ValueListenableBuilder<int>(
-                                valueListenable: _selectionChanged,
-                                child: PhotoTile(
-                                  key: ValueKey(
-                                    '${widget.browser.imageGeneration}:${row.photos[i].key}',
-                                  ),
-                                  browser: widget.browser,
-                                  photo: row.photos[i],
-                                  size: cell,
-                                  images: _images,
+                      alignment: Alignment.topLeft,
+                      child: Row(
+                        children: [
+                          for (var i = 0; i < row.photos.length; i++) ...[
+                            if (i > 0) const SizedBox(width: _gap),
+                            SizedBox(
+                              width: cell,
+                              height: cell,
+                              child: GestureDetector(
+                                key: _tileKeys.putIfAbsent(
+                                  row.photos[i].key,
+                                  GlobalKey.new,
                                 ),
-                                builder: (context, _, image) => Semantics(
-                                  selected: _selecting
-                                      ? _selectedPhotos.contains(
-                                          row.photos[i].key,
-                                        )
-                                      : null,
-                                  child: Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      image!,
-                                      if (_selecting)
-                                        Positioned(
-                                          top: 4,
-                                          right: 4,
-                                          child: DecoratedBox(
-                                            decoration: BoxDecoration(
-                                              color:
-                                                  _selectedPhotos.contains(
-                                                    row.photos[i].key,
-                                                  )
-                                                  ? Theme.of(context)
-                                                        .colorScheme
-                                                        .primary
-                                                  : const Color(0xCC172033),
-                                              shape: BoxShape.circle,
-                                              border: Border.all(
-                                                color: Colors.white,
-                                                width: 1.5,
-                                              ),
-                                            ),
-                                            child: Padding(
-                                              padding: const EdgeInsets.all(2),
-                                              child: Icon(
-                                                _selectedPhotos.contains(
-                                                      row.photos[i].key,
-                                                    )
-                                                    ? Icons.check
-                                                    : Icons.circle_outlined,
-                                                size: 18,
-                                                color:
-                                                    _selectedPhotos.contains(
-                                                      row.photos[i].key,
-                                                    )
-                                                    ? Theme.of(context)
-                                                          .colorScheme
-                                                          .onPrimary
-                                                    : Colors.white,
-                                                semanticLabel:
-                                                    _selectedPhotos.contains(
-                                                      row.photos[i].key,
-                                                    )
-                                                    ? context.tr('已选择')
-                                                    : context.tr('未选择'),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                    ],
+                                onTap: () => _selecting
+                                    ? _select(row.photos[i])
+                                    : _open(row.photos[i], photos),
+                                // Both axes compete with the parent scroll at the
+                                // same threshold. Only selection mode claims drags;
+                                // title/blank-space drags still reach the list.
+                                dragStartBehavior: DragStartBehavior.down,
+                                onHorizontalDragStart: !_selecting
+                                    ? null
+                                    : (details) => _startSweep(
+                                        row.photos[i],
+                                        details.globalPosition,
+                                      ),
+                                onVerticalDragStart: !_selecting
+                                    ? null
+                                    : (details) => _startSweep(
+                                        row.photos[i],
+                                        details.globalPosition,
+                                      ),
+                                onHorizontalDragUpdate: !_selecting
+                                    ? null
+                                    : (details) =>
+                                          _sweepTo(details.globalPosition),
+                                onVerticalDragUpdate: !_selecting
+                                    ? null
+                                    : (details) =>
+                                          _sweepTo(details.globalPosition),
+                                onLongPressStart: widget.physical == null
+                                    ? null
+                                    : (details) => _startSweep(
+                                        row.photos[i],
+                                        details.globalPosition,
+                                      ),
+                                child: ValueListenableBuilder<int>(
+                                  valueListenable: _selectionChanged,
+                                  child: PhotoTile(
+                                    key: ValueKey(
+                                      '${widget.browser.imageGeneration}:${row.photos[i].key}',
+                                    ),
+                                    browser: widget.browser,
+                                    photo: row.photos[i],
+                                    size: cell,
+                                    images: _images,
                                   ),
+                                  builder: (context, _, image) {
+                                    final selected =
+                                        _selecting &&
+                                        _selectedPhotos.contains(
+                                          row.photos[i].key,
+                                        );
+                                    return Semantics(
+                                      selected: _selecting ? selected : null,
+                                      child: Stack(
+                                        fit: StackFit.expand,
+                                        children: [
+                                          image!,
+                                          if (selected)
+                                            IgnorePointer(
+                                              child: DecoratedBox(
+                                                decoration: BoxDecoration(
+                                                  color: Colors.black
+                                                      .withValues(alpha: .08),
+                                                  border: Border.all(
+                                                    color: Theme.of(context)
+                                                        .colorScheme
+                                                        .primary,
+                                                    width: 2.5,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          if (_selecting)
+                                            Positioned(
+                                              top: 5,
+                                              right: 5,
+                                              child: _SelectionRing(selected),
+                                            ),
+                                        ],
+                                      ),
+                                    );
+                                  },
                                 ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -1514,53 +1638,14 @@ class _PhotoGridState extends State<PhotoGrid>
           builder: (context, constraints) {
             final integrated = widget.scopeTitle != null;
             final scaler = MediaQuery.textScalerOf(context);
-            final actionCount = _selecting
-                ? 2
-                : (widget.physical == null ? 0 : 1) +
-                      (widget.menuButton == null ? 0 : 1);
-            final textWidth = math.max(
-              1.0,
-              constraints.maxWidth -
-                  (_selecting
-                      ? math.max(0.0, scaler.scale(16) * 2 + 8 - 48)
-                      : 0) -
-                  32 -
-                  48 *
-                      (actionCount + (widget.navigationButton == null ? 0 : 1)),
-            );
-            double heightFor(String text, TextStyle style, {int maxLines = 2}) {
-              final painter = TextPainter(
-                text: TextSpan(text: text, style: style),
-                textDirection: Directionality.of(context),
-                textScaler: scaler,
-                maxLines: maxLines,
-              )..layout(maxWidth: textWidth);
-              final height = painter.height.ceilToDouble();
-              painter.dispose();
-              return height;
-            }
-
-            final inherited = DefaultTextStyle.of(context).style;
+            // Reserve the same title and metadata lines in both modes. Selection
+            // changes must never shift the grid or invalidate its scroll anchor.
+            final large = scaler.scale(17) > 22;
+            final titleHeight = (scaler.scale(17) * 22 / 17).ceilToDouble();
+            final metadataHeight = (scaler.scale(12) * 17 / 12).ceilToDouble();
             final barHeight = math.max(
               56.0,
-              heightFor(
-                    _selecting
-                        ? context.tr('已选 {0} 项', [photos.length])
-                        : widget.scopeTitle ?? '',
-                    inherited.copyWith(
-                      fontSize: 17,
-                      height: 22 / 17,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    maxLines: scaler.scale(17) > 22 ? 2 : 1,
-                  ) +
-                  heightFor(
-                    _selecting
-                        ? context.selectionSummary(photos)
-                        : _countLabel(photos.length),
-                    inherited.copyWith(fontSize: 12, height: 17 / 12),
-                  ) +
-                  12,
+              titleHeight * (large ? 2 : 1) + metadataHeight * 2 + 12,
             );
             final footerHeight = math.max(
               56.0,
@@ -1593,67 +1678,47 @@ class _PhotoGridState extends State<PhotoGrid>
                       widget.physical != null &&
                       photos.isNotEmpty)
                     _selectionBuilder(() => _standaloneSelectionBar(photos)),
-                  if (widget.view == LibraryView.favorite && status == null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-                      child: Text(
-                        widget.favorites?.systemMode == true
-                            ? context.tr('图片收藏与系统相册互通，视频使用应用内收藏。')
-                            : widget.favorites?.syncAvailable == true
-                            ? context.tr('应用内收藏')
-                            : context.tr('应用内收藏 · 系统相册互通尚未验证'),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
                   if (integrated &&
                       browser.access == PhotoAccess.limited &&
                       photos.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              context.accessDescription(browser.permissions),
-                            ),
-                          ),
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(48, 48),
-                            ),
-                            onPressed: () => browser.refresh(reselect: true),
-                            child: Text(context.tr('重新选择')),
-                          ),
-                        ],
+                    LibraryNotice(
+                      content: Text(
+                        context.accessDescription(browser.permissions),
+                      ),
+                      action: TextButton(
+                        onPressed: () => browser.refresh(reselect: true),
+                        child: Text(context.tr('重新选择')),
                       ),
                     ),
                   if (integrated &&
                       browser.failure != null &&
                       browser.phase == BrowsePhase.ready)
-                    Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
+                    LibraryNotice(
+                      content: Text(context.tr('更新失败，显示上次确认的媒体，请重试')),
+                      action: TextButton(
+                        onPressed: browser.refresh,
+                        child: Text(context.tr('刷新重试')),
                       ),
-                      child: Text(context.tr('更新失败，显示上次确认的媒体，请重试')),
                     ),
                   Expanded(
                     child: Stack(
                       children: [
                         Positioned.fill(
-                          child: status == null
-                              ? _grid(
-                                  photos,
-                                  topInset: topInset,
-                                  bottomInset: bottomInset,
-                                )
-                              : Padding(
-                                  padding: EdgeInsets.only(
-                                    top: topInset,
-                                    bottom: bottomInset,
+                          child: _panelGesture(
+                            status == null
+                                ? _grid(
+                                    photos,
+                                    topInset: topInset,
+                                    bottomInset: bottomInset,
+                                  )
+                                : Padding(
+                                    padding: EdgeInsets.only(
+                                      top: topInset,
+                                      bottom: bottomInset,
+                                    ),
+                                    child: status,
                                   ),
-                                  child: status,
-                                ),
+                          ),
                         ),
                         if (integrated)
                           Positioned(
@@ -1663,14 +1728,46 @@ class _PhotoGridState extends State<PhotoGrid>
                             height: barHeight,
                             child: _selectionBuilder(() => _scopeBar(photos)),
                           ),
-                        if (_selecting)
+                        if (widget.physical != null)
                           Positioned(
-                            left: 8,
-                            right: 8,
-                            bottom: 8,
+                            left: 12,
+                            right: 12,
+                            bottom: 10,
                             height: footerHeight,
-                            child: _selectionBuilder(
-                              () => _selectionActions(photos),
+                            child: Align(
+                              alignment: Alignment.bottomCenter,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 340,
+                                ),
+                                child: IgnorePointer(
+                                  ignoring: !_selecting,
+                                  child: AnimatedSwitcher(
+                                    duration:
+                                        MediaQuery.disableAnimationsOf(context)
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 200),
+                                    switchInCurve: Curves.easeOutCubic,
+                                    switchOutCurve: Curves.easeInCubic,
+                                    transitionBuilder: (child, animation) =>
+                                        FadeTransition(
+                                          opacity: animation,
+                                          child: SlideTransition(
+                                            position: Tween(
+                                              begin: const Offset(0, .35),
+                                              end: Offset.zero,
+                                            ).animate(animation),
+                                            child: child,
+                                          ),
+                                        ),
+                                    child: _selecting
+                                        ? _selectionBuilder(
+                                            () => _selectionActions(photos),
+                                          )
+                                        : null,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         if (integrated && browser.phase == BrowsePhase.loading)
@@ -1714,10 +1811,11 @@ class MediaSummary extends StatelessWidget {
             Expanded(
               child: Text(
                 browser.phase == BrowsePhase.loading
-                    ? browser.updating
-                          ? context.tr('更新中 · 上次 {0} 项', [count])
-                          : context.tr('读取中 · 已加载 {0} 项', [count])
-                    : context.tr('{0} 项', [count]),
+                    ? context.tr(
+                        browser.updating ? '正在更新 · {0}' : '正在加载 · {0}',
+                        [context.mediaCountText(count)],
+                      )
+                    : context.mediaCountText(count),
               ),
             ),
             IconButton(
@@ -1749,6 +1847,81 @@ class MediaSummary extends StatelessWidget {
           Text(context.tr('更新失败，显示上次确认的媒体，请重试')),
       ],
     ),
+  );
+}
+
+class _DensitySettle extends StatefulWidget {
+  const _DensitySettle({required this.columns, required this.child});
+  final int columns;
+  final Widget child;
+  @override
+  State<_DensitySettle> createState() => _DensitySettleState();
+}
+
+class _DensitySettleState extends State<_DensitySettle>
+    with SingleTickerProviderStateMixin {
+  late final _progress = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 140),
+    value: 1,
+  );
+  late final _scale = Tween(
+    begin: .985,
+    end: 1.0,
+  ).chain(CurveTween(curve: Curves.easeOutCubic)).animate(_progress);
+
+  @override
+  void didUpdateWidget(_DensitySettle oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.columns != widget.columns &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      _progress.forward(from: 0);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) _progress.value = 1;
+  }
+
+  @override
+  void dispose() {
+    _progress.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      ScaleTransition(scale: _scale, child: widget.child);
+}
+
+class _SelectionRing extends StatelessWidget {
+  const _SelectionRing(this.selected);
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 22,
+    height: 22,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: selected
+          ? Theme.of(context).colorScheme.primary
+          : const Color(0x4D000000),
+      border: Border.all(color: Colors.white, width: 1.5),
+      boxShadow: const [
+        BoxShadow(color: Colors.black26, blurRadius: 3, offset: Offset(0, 1)),
+      ],
+    ),
+    child: selected
+        ? Icon(
+            Icons.check_rounded,
+            size: 14,
+            color: Colors.white,
+            semanticLabel: context.tr('已选择'),
+          )
+        : Semantics(label: context.tr('未选择')),
   );
 }
 
@@ -1791,15 +1964,24 @@ class MediaStatus extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.photo_library_outlined, size: 56),
+            const MediaStatusBadge(),
             const SizedBox(height: 20),
-            Text(text, textAlign: TextAlign.center),
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             const SizedBox(height: 12),
             if (loading)
               const CircularProgressIndicator()
             else ...[
               if (denied) ...[
-                Text(context.tr('仅用于读取图片、视频和相册；此授权本身不修改文件。')),
+                Text(
+                  context.tr('仅用于读取图片、视频和相册；此授权本身不修改文件。'),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 16),
                 FilledButton(
                   onPressed: () => browser.refresh(request: true),
                   child: Text(context.tr('访问媒体')),
@@ -1823,11 +2005,53 @@ class MediaStatus extends StatelessWidget {
                 if (missingAlbum)
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    child: Text(context.tr('返回根目录')),
+                    child: Text(context.tr('返回顶层')),
                   ),
               ],
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class AlbumCover extends StatelessWidget {
+  const AlbumCover({super.key, required this.browser, required this.album});
+  final PhotoBrowser browser;
+  final Album album;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final photo = album.photos.firstOrNull;
+    final radius = BorderRadius.circular(7);
+    return SizedBox.square(
+      dimension: 32,
+      child: ClipRRect(
+        borderRadius: radius,
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            border: Border.all(
+              width: .5,
+              color: colors.onSurface.withValues(alpha: .12),
+            ),
+          ),
+          child: photo == null
+              ? ColoredBox(
+                  color: colors.onSurface.withValues(alpha: .06),
+                  child: const Center(
+                    child: Icon(Icons.photo_album_outlined, size: 18),
+                  ),
+                )
+              : PhotoTile(
+                  key: ValueKey('${browser.imageGeneration}:${photo.key}'),
+                  browser: browser,
+                  photo: photo,
+                  size: 32,
+                ),
         ),
       ),
     );
@@ -1939,8 +2163,11 @@ class _PhotoTileState extends State<PhotoTile> {
       )) {
         return _error();
       }
-      return const Center(
-        child: Icon(Icons.image_outlined, color: Colors.grey),
+      return Center(
+        child: Icon(
+          Icons.image_outlined,
+          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .24),
+        ),
       );
     }
     if (!_traced) {
@@ -1960,7 +2187,9 @@ class _PhotoTileState extends State<PhotoTile> {
     label:
         '${widget.photo.kind == MediaKind.video ? context.tr('视频') : context.tr('照片')} ${widget.photo.id}',
     child: ColoredBox(
-      color: const Color(0xFFE4E7EF),
+      color: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF1C1C1E)
+          : const Color(0xFFE9E9EE),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -1979,16 +2208,19 @@ class _PhotoTileState extends State<PhotoTile> {
                 constraints: BoxConstraints(maxWidth: widget.size - 4),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: Colors.black87,
-                    borderRadius: BorderRadius.circular(3),
+                    color: Colors.black.withValues(alpha: .64),
+                    borderRadius: BorderRadius.circular(5),
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.all(2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 2,
+                    ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         const Icon(
-                          Icons.play_arrow,
+                          Icons.play_arrow_rounded,
                           color: Colors.white,
                           size: 12,
                         ),
@@ -2002,6 +2234,7 @@ class _PhotoTileState extends State<PhotoTile> {
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontSize: 11,
+                                fontFeatures: PhotoTreeStyle.tabularFigures,
                                 height: 15 / 11,
                                 fontWeight: FontWeight.w500,
                                 color: Colors.white,
@@ -2018,4 +2251,11 @@ class _PhotoTileState extends State<PhotoTile> {
       ),
     ),
   );
+}
+
+// Leave the Android back edge out of the sidebar gesture arena.
+class _PanelDragRecognizer extends HorizontalDragGestureRecognizer {
+  @override
+  bool isPointerAllowed(PointerEvent event) =>
+      event.position.dx >= 24 && super.isPointerAllowed(event);
 }

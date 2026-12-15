@@ -20,11 +20,14 @@ class MediaPermissions {
       : PhotoAccess.limited;
   String get description {
     String label(PhotoAccess value) => switch (value) {
-      PhotoAccess.full => '全量',
-      PhotoAccess.limited => '所选项',
+      PhotoAccess.full => '全部',
+      PhotoAccess.limited => '部分',
       PhotoAccess.denied => '未授权',
     };
-    return '图片：${label(images)} · 视频：${label(videos)}';
+    if (images == PhotoAccess.limited && videos == PhotoAccess.limited) {
+      return '仅访问已选媒体';
+    }
+    return '图片（${label(images)}）· 视频（${label(videos)}）';
   }
 
   @override
@@ -155,10 +158,29 @@ String photoDay(Photo photo) {
   return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 }
 
-String mediaSelectionSummary(Iterable<Photo> photos) {
+String formatCount(int value) => value.toString().replaceAllMapped(
+  RegExp(r'\B(?=(\d{3})+(?!\d))'),
+  (_) => ',',
+);
+
+String mediaSelectionSummary(
+  Iterable<Photo> photos, {
+  bool mixedOnly = false,
+  bool english = false,
+}) {
   var images = 0, videos = 0;
   for (final photo in photos) {
     photo.kind == MediaKind.image ? images++ : videos++;
   }
-  return '图片 $images、视频 $videos';
+  if (mixedOnly && (images == 0 || videos == 0)) return '';
+  return [
+    if (images > 0)
+      english
+          ? (images == 1 ? '1 photo' : '${formatCount(images)} photos')
+          : '${formatCount(images)} 张图片',
+    if (videos > 0)
+      english
+          ? (videos == 1 ? '1 video' : '${formatCount(videos)} videos')
+          : '${formatCount(videos)} 个视频',
+  ].join(' · ');
 }

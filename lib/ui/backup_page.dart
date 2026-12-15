@@ -150,10 +150,11 @@ class _BackupPageState extends State<BackupPage> {
             padding: const EdgeInsets.all(16),
             children: [
               CreationBlockNotice(organization: widget.backup.organization),
-              Text(
-                d == null ? context.tr('保存你的整理成果') : context.tr('备份已保存'),
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
+              if (d != null)
+                Text(
+                  context.tr('备份已保存'),
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
               BackupSummary([
                 (
                   context.tr('相册文件夹'),
@@ -214,18 +215,23 @@ class _BackupPageState extends State<BackupPage> {
                     _stopping ? context.tr('正在停止准备') : context.tr('停止准备'),
                   ),
                 ),
-              ExpansionTile(
-                title: Text(context.tr('文件内容与隐私')),
-                children: [
-                  Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text(
-                      context.tr(
-                        '包含相册名称、目录路径、顺序和可用匹配资料；不包含原始媒体、缩略图、应用设置或操作历史。\n不会修改系统收藏。读取原始内容仅用于计算大小与指纹；拒绝后仍可保存全部私有记录。',
+              Card(
+                child: ExpansionTile(
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  leading: const SettingsIcon(Icons.lock_outline_rounded),
+                  title: Text(context.tr('文件内容与隐私')),
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                        context.tr(
+                          '包含相册名称、目录路径、顺序和可用匹配资料；不包含原始媒体、缩略图、应用设置或操作历史。\n不会修改系统收藏。读取原始内容仅用于计算大小与指纹；拒绝后仍可保存全部私有记录。',
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(height: 16),
               FilledButton.icon(

@@ -1,3 +1,6 @@
+import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/physics.dart';
+
 import 'interface_strings.dart';
 import 'folder_target_picker.dart';
 import 'album_tree_row.dart';
@@ -54,7 +57,14 @@ class AlbumFoldersPage extends StatefulWidget {
   final String? selectedAlbumKey;
   final ValueChanged<LibraryView> onViewSelected;
   final ValueChanged<String?> onAlbumSelected;
-  final Widget Function(BuildContext, VoidCallback, VoidCallback, bool)
+  final Widget Function(
+    BuildContext,
+    VoidCallback,
+    VoidCallback,
+    bool,
+    GestureDragUpdateCallback?,
+    ValueChanged<double>,
+  )
   contentBuilder;
   final ValueListenable<int?> opacity;
   final ValueChanged<int> onOpacityChanged;
@@ -66,7 +76,7 @@ class AlbumFoldersPage extends StatefulWidget {
 }
 
 class _AlbumFoldersPageState extends State<AlbumFoldersPage>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   String _current = rootFolder;
   List<String> _lastPath = [rootFolder];
   bool _expanded = false;
@@ -84,7 +94,19 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
   late final AnimationController _panelMotion;
   late final Ticker _edgeTicker;
   Duration _lastEdgeTick = Duration.zero;
-  double _closeDistance = 0;
+  static final _spring = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 420,
+    ratio: 1,
+  );
+  // A full close reaches the distance and velocity tolerances in ~260 ms.
+  static final _closingSpring = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 1296,
+    ratio: 1,
+  );
+  bool _tracking = false;
+  bool get _panelVisible => _expanded || _panelMotion.value > 0;
   Offset? _pointer;
   double _panelOffset = 0;
 
@@ -93,13 +115,8 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
   @override
   void initState() {
     super.initState();
-    _panelMotion =
-        AnimationController(
-          vsync: this,
-          duration: const Duration(milliseconds: 220),
-        )..addStatusListener((status) {
-          if (status == AnimationStatus.dismissed && mounted) setState(() {});
-        });
+    WidgetsBinding.instance.addObserver(this);
+    _panelMotion = AnimationController(vsync: this);
     _edgeTicker = createTicker((elapsed) {
       final seconds = (elapsed - _lastEdgeTick).inMicroseconds / 1000000;
       _lastEdgeTick = elapsed;
@@ -115,6 +132,7 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _edgeTicker.dispose();
     _panelMotion.dispose();
     _hover.dispose();
@@ -125,8 +143,23 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
     super.dispose();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context) && _panelMotion.isAnimating) {
+      _panelMotion.stop();
+      _panelMotion.value = _expanded ? 1.0 : 0.0;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_tracking && state != AppLifecycleState.resumed) _setExpanded(false);
+  }
+
   void _changed() {
     if (!mounted) return;
+    if (_tracking && org.phase != OrganizationPhase.ready) _setExpanded(false);
     // The source can disappear on permission changes before Draggable sends
     // onDragEnd. Stop the frame ticker as soon as its captured token expires.
     if (_drag != null && !_valid(_drag!)) {
@@ -146,16 +179,64 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
     });
   }
 
-  void _setExpanded(bool value) {
+  void _startPanelDrag() {
+    if (_drag != null || _tracking) return;
+    _panelMotion.stop();
+    setState(() {
+      _tracking = true;
+      _expanded = true;
+    });
+  }
+
+  void _movePanel(DragUpdateDetails details, double width) {
+    if (!_tracking || width <= 0) return;
+    _panelMotion.value =
+        (_panelMotion.value + (details.primaryDelta ?? 0) / width).clamp(
+          0.0,
+          1.0,
+        );
+  }
+
+  void _releasePanel(double velocity, double width) {
+    if (!_tracking) return;
+    // A grid can finish its swipe during widget replacement or disposal.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _releasePanel(velocity, width);
+      });
+      return;
+    }
+    final open =
+        velocity > 450 || (velocity >= -450 && _panelMotion.value >= .58);
+    _setExpanded(open, velocity: width > 0 ? velocity / width : 0);
+  }
+
+  void _setExpanded(bool value, {double velocity = 0}) {
+    if (!_tracking && !value && !_expanded) return;
+    _tracking = false;
     _revealTicket++;
     _endDrag();
     setState(() => _expanded = value);
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _panelMotion.value = value ? 1 : 0;
-    } else if (value) {
-      _panelMotion.forward();
+    final target = value ? 1.0 : 0.0;
+    if (MediaQuery.disableAnimationsOf(context) ||
+        _panelMotion.value == target) {
+      _panelMotion.value = target;
     } else {
-      _panelMotion.reverse();
+      _panelMotion
+          .animateWith(
+            SpringSimulation(
+              value ? _spring : _closingSpring,
+              _panelMotion.value,
+              target,
+              velocity,
+              tolerance: const Tolerance(distance: .001, velocity: .04),
+              snapToEnd: true,
+            ),
+          )
+          .whenComplete(() {
+            if (mounted && !value) setState(() {});
+          });
     }
     if (value) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -173,7 +254,7 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
     _lastPath = org.snapshot.path(id);
   });
   String _label(String id) =>
-      id == rootFolder ? context.tr('根目录') : org.snapshot.folders[id]!.name;
+      id == rootFolder ? context.tr('顶层') : org.snapshot.folders[id]!.name;
   Future<void> _report(Future<String?> operation) async {
     final error = await operation;
     if (!mounted || error == null) return;
@@ -243,13 +324,13 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
                   child: const Icon(Icons.folder_outlined),
                 ),
                 title: id == rootFolder
-                    ? context.tr('根目录')
+                    ? context.tr('顶层')
                     : snapshot.folders[id]!.name,
                 subtitle: snapshot
                     .path(id)
                     .map(
                       (key) => key == rootFolder
-                          ? context.tr('根目录')
+                          ? context.tr('顶层')
                           : snapshot.folders[key]!.name,
                     )
                     .join(' / '),
@@ -406,7 +487,7 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
         .path(preview.target)
         .map(
           (id) => id == rootFolder
-              ? context.tr('根目录')
+              ? context.tr('顶层')
               : preview.base.folders[id]!.name,
         )
         .join(' / ');
@@ -523,10 +604,40 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
       data: data,
       dragAnchorStrategy: pointerDragAnchorStrategy,
       maxSimultaneousDrags: _editable && _drag == null ? 1 : 0,
-      feedback: Material(
-        elevation: 8,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(padding: const EdgeInsets.all(16), child: Text(name)),
+      feedback: Transform.scale(
+        key: const ValueKey("album-drag-feedback"),
+        scale: MediaQuery.disableAnimationsOf(context) ? 1 : 1.03,
+        child: GlassSurface(
+          borderRadius: PhotoTreeStyle.selectionRadius,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * .74,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    data.folder
+                        ? Icons.folder_rounded
+                        : Icons.photo_library_outlined,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
       childWhenDragging: Opacity(opacity: .35, child: row),
       onDragStarted: () {
@@ -684,11 +795,14 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
           builder: (context, hover, _) => SizedBox(
             height: 12,
             child: Center(
-              child: Container(
-                height: 3,
-                color: _hover.value == name
-                    ? Theme.of(context).colorScheme.primary
-                    : Colors.transparent,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(2),
+                child: Container(
+                  height: 3,
+                  color: hover == name
+                      ? Theme.of(context).colorScheme.primary
+                      : Colors.transparent,
+                ),
               ),
             ),
           ),
@@ -703,7 +817,15 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
       valueListenable: _hover,
       child: child,
       builder: (context, hover, row) => Material(
-        borderRadius: BorderRadius.circular(12),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: hover == name
+                ? Theme.of(context).colorScheme.primary
+                : Colors.transparent,
+            width: 1,
+          ),
+        ),
         color: hover == name
             ? Theme.of(context).colorScheme.primaryContainer
             : Colors.transparent,
@@ -770,7 +892,7 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
                     color: Theme.of(context).colorScheme.primaryContainer,
                     child: Text(
                       id == rootFolder
-                          ? context.tr('移到根目录')
+                          ? context.tr('移到顶层')
                           : context.tr('移入此处'),
                       style: const TextStyle(fontSize: 12),
                     ),
@@ -842,6 +964,8 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
     required int index,
     required int siblingCount,
   }) {
+    final colors = Theme.of(context).colorScheme;
+    final selected = album != null && album.key == widget.selectedAlbumKey;
     final id = folder?.id ?? album!.key;
     final parent = folder?.parent ?? org.snapshot.parentOfAlbum(id);
     final data = _token(id, parent, folder != null);
@@ -849,7 +973,15 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
       tooltip: context.tr('管理 {0}', [
         folder?.name ?? context.albumName(album!),
       ]),
-      icon: const Icon(Icons.more_vert, size: 20),
+      icon: Icon(
+        Icons.more_horiz_rounded,
+        size: 16,
+        color: selected
+            ? colors.primary.withValues(alpha: .85)
+            : _sidebarSecondary.withValues(
+                alpha: colors.brightness == Brightness.dark ? .78 : .72,
+              ),
+      ),
       enabled: _editable && _drag == null,
       onOpened: () => _menuSource = data,
       onCanceled: () => _menuSource = null,
@@ -937,16 +1069,19 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
         }
       },
       itemBuilder: (_) => [
-        PopupMenuItem(
-          value: 'up',
-          enabled: index > 0,
-          child: Text(context.tr('上移')),
-        ),
-        PopupMenuItem(
-          value: 'down',
-          enabled: index >= 0 && index + 1 < siblingCount,
-          child: Text(context.tr('下移')),
-        ),
+        if (siblingCount > 1) ...[
+          PopupMenuItem(
+            value: 'up',
+            enabled: index > 0,
+            child: Text(context.tr('上移')),
+          ),
+          PopupMenuItem(
+            value: 'down',
+            enabled: index >= 0 && index + 1 < siblingCount,
+            child: Text(context.tr('下移')),
+          ),
+          menuHairlineDivider,
+        ],
         PopupMenuItem(value: 'move', child: Text(context.tr('移到文件夹'))),
         if (folder != null) ...[
           PopupMenuItem(
@@ -960,7 +1095,7 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
           if (org.physicalCreationAvailable)
             PopupMenuItem(value: 'newAlbum', child: Text(context.tr('在此新建相册'))),
           PopupMenuItem(value: 'rename', child: Text(context.tr('重命名'))),
-          const PopupMenuDivider(),
+          menuHairlineDivider,
           PopupMenuItem(value: 'dissolve', child: Text(context.tr('解散文件夹'))),
           PopupMenuItem(
             value: 'delete',
@@ -980,7 +1115,7 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
             PopupMenuItem(value: 'hideEmpty', child: Text(context.tr('隐藏空相册'))),
           if (widget.physical != null &&
               physicalAlbumDirectory(album) != null) ...[
-            const PopupMenuDivider(),
+            menuHairlineDivider,
             PopupMenuItem(
               value: 'physicalDelete',
               child: Text(
@@ -1043,7 +1178,8 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
         .albums(parent, visibleAlbums)
         .where((a) => !org.isHiddenEmptyAlbum(a))
         .toList();
-    final indent = (depth * 14).clamp(0, 56).toDouble();
+    // Reserve the two 8 dp list insets from the original 56 dp nesting budget.
+    final indent = (depth * 14).clamp(0, 40).toDouble();
     Widget padded(Widget child) => Padding(
       padding: EdgeInsets.only(left: indent),
       child: child,
@@ -1069,11 +1205,11 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
                       leading: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            _openFolders.contains(folders[i].id)
-                                ? Icons.keyboard_arrow_down
-                                : Icons.keyboard_arrow_right,
-                            size: 16,
+                          SizedBox(
+                            width: 16,
+                            child: FolderDisclosure(
+                              _openFolders.contains(folders[i].id),
+                            ),
                           ),
                           Icon(Icons.folder_outlined, size: 24),
                         ],
@@ -1112,20 +1248,7 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
               AlbumTreeRow(
                 key: ValueKey(albums[i].key),
                 selected: widget.selectedAlbumKey == albums[i].key,
-                leading: SizedBox(
-                  width: 32,
-                  height: 32,
-                  child: albums[i].photos.isEmpty
-                      ? Icon(Icons.photo_album_outlined)
-                      : PhotoTile(
-                          key: ValueKey(
-                            '${browser.imageGeneration}:${albums[i].photos.first.key}',
-                          ),
-                          browser: browser,
-                          photo: albums[i].photos.first,
-                          size: 32,
-                        ),
-                ),
+                leading: AlbumCover(browser: browser, album: albums[i]),
                 title: context.albumName(albums[i]),
                 onTap: () => _openAlbum(albums[i]),
                 trailing: Row(
@@ -1134,8 +1257,14 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
                     if (albums[i].photos.isNotEmpty ||
                         albums[i].availability == AlbumAvailability.empty)
                       Text(
-                        '${albums[i].photos.length}',
-                        style: TextStyle(fontSize: 12),
+                        formatCount(albums[i].photos.length),
+                        style: TextStyle(
+                          color: widget.selectedAlbumKey == albums[i].key
+                              ? Theme.of(context).colorScheme.primary
+                              : _sidebarSecondary,
+                          fontSize: 12,
+                          fontFeatures: PhotoTreeStyle.tabularFigures,
+                        ),
                       ),
                     _menu(
                       album: albums[i],
@@ -1170,8 +1299,9 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
     ];
   }
 
-  // Use the primary foreground across the full user-controlled opacity range.
-  Color get _sidebarSecondary => Theme.of(context).colorScheme.onSurface;
+  Color get _sidebarSecondary => Theme.of(context).brightness == Brightness.dark
+      ? PhotoTreeStyle.sidebarDarkSecondary
+      : PhotoTreeStyle.sidebarLightSecondary;
 
   ThemeData _sidebarTheme() {
     final theme = Theme.of(context);
@@ -1202,17 +1332,16 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
     );
   }
 
+  TextStyle get _sectionStyle => TextStyle(
+    fontSize: 13,
+    height: 18 / 13,
+    letterSpacing: .05,
+    fontWeight: FontWeight.w600,
+    color: _sidebarSecondary,
+  );
   Widget _sectionLabel(String text) => Padding(
-    padding: EdgeInsets.fromLTRB(12, 10, 12, 4),
-    child: Text(
-      text,
-      style: TextStyle(
-        fontSize: 14,
-        height: 19 / 14,
-        fontWeight: FontWeight.w600,
-        color: _sidebarSecondary,
-      ),
-    ),
+    padding: const EdgeInsets.fromLTRB(12, 14, 12, 4),
+    child: Text(text, style: _sectionStyle),
   );
 
   Widget _shortcut(LibraryView view, String title, IconData icon) {
@@ -1242,8 +1371,14 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
       trailing: Padding(
         padding: EdgeInsets.only(right: 12),
         child: Text(
-          count == null ? '—' : '$count',
-          style: TextStyle(fontSize: 12),
+          count == null ? '—' : formatCount(count),
+          style: TextStyle(
+            color: selected
+                ? Theme.of(context).colorScheme.primary
+                : _sidebarSecondary,
+            fontSize: 12,
+            fontFeatures: PhotoTreeStyle.tabularFigures,
+          ),
         ),
       ),
       onTap: () {
@@ -1338,9 +1473,14 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
             clipBehavior: Clip.hardEdge,
             child: ListView(
               key: ValueKey('album-management-list'),
+              padding: EdgeInsets.fromLTRB(
+                8,
+                0,
+                8,
+                16 + MediaQuery.paddingOf(context).bottom,
+              ),
               controller: _scroll,
               children: [
-                _sectionLabel(context.tr('照片库')),
                 _shortcut(
                   LibraryView.all,
                   context.tr('所有媒体'),
@@ -1349,9 +1489,13 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
                 _shortcut(
                   LibraryView.favorite,
                   context.tr('收藏'),
-                  Icons.favorite_border,
+                  Icons.favorite_border_rounded,
                 ),
-                _shortcut(LibraryView.recent, context.tr('最近'), Icons.schedule),
+                _shortcut(
+                  LibraryView.recent,
+                  context.tr('最近'),
+                  Icons.schedule_rounded,
+                ),
                 if (browser.phase != BrowsePhase.ready)
                   Text(
                     browser.phase == BrowsePhase.denied
@@ -1387,21 +1531,23 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
                   ListTile(
                     key: ValueKey('album-section-heading'),
                     title: Text(
-                      context.tr('相册'),
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                      _current == rootFolder
+                          ? context.tr('相册')
+                          : '${context.tr("相册")} · ${_label(_current)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _sectionStyle,
                     ),
-                    trailing: Padding(
-                      padding: EdgeInsets.only(right: 12),
-                      child: IconButton(
-                        key: ValueKey('album-create-plus'),
-                        tooltip: context.tr('新建相册或相册文件夹'),
-                        constraints: BoxConstraints(
-                          minWidth: 48,
-                          minHeight: 48,
-                        ),
-                        icon: Icon(Icons.add, size: 24),
-                        onPressed: _editable ? _createMenu : null,
+                    trailing: IconButton(
+                      key: ValueKey('album-create-plus'),
+                      tooltip: context.tr('新建'),
+                      constraints: BoxConstraints(minWidth: 48, minHeight: 48),
+                      icon: Icon(
+                        Icons.add_rounded,
+                        size: 20,
+                        color: _sidebarSecondary,
                       ),
+                      onPressed: _editable ? _createMenu : null,
                     ),
                     onTap: () => _go(rootFolder),
                   ),
@@ -1417,10 +1563,6 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
                       ),
                       child: Text(context.tr('处理未完成的相册创建')),
                     ),
-                  TextButton(
-                    onPressed: org.busy ? null : org.refreshDirectories,
-                    child: Text(context.tr('重新核对空相册')),
-                  ),
                 ],
                 _sectionLabel(context.tr('媒体类型')),
                 _shortcut(
@@ -1438,30 +1580,6 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
           ),
         ),
 
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  context.tr('新建位置：{0}', [
-                    org.snapshot.path(_current).map(_label).join(' / '),
-                  ]),
-                  style: TextStyle(fontSize: 12),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              Tooltip(
-                message: context.tr('新建'),
-                child: TextButton(
-                  onPressed: _editable ? _createMenu : null,
-                  child: Text(context.tr('新建')),
-                ),
-              ),
-            ],
-          ),
-        ),
         if (_appearanceExpanded)
           ConstrainedBox(
             // Settings use their natural height until this cap, then scroll.
@@ -1489,6 +1607,7 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
             64.0,
             math.max(0.0, (constraints.maxHeight - 440) / 2),
           );
+          final width = math.min(320.0, constraints.maxWidth * .74);
           return Stack(
             children: [
               Positioned.fill(
@@ -1496,21 +1615,26 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
                   context,
                   () => _setExpanded(!_expanded),
                   _openAppearance,
-                  _expanded || !_panelMotion.isDismissed,
+                  _panelVisible,
+                  _editable || ready
+                      ? (details) {
+                          if (!_expanded && details.delta.dx > 0) {
+                            _startPanelDrag();
+                          }
+                          _movePanel(details, width);
+                        }
+                      : null,
+                  (velocity) => _releasePanel(velocity, width),
                 ),
               ),
-              if (_expanded || !_panelMotion.isDismissed)
+              if (_panelVisible)
                 Positioned.fill(
                   child: AnimatedBuilder(
                     animation: _panelMotion,
                     // Keep intercepting touches during the reverse transition;
                     // the still-visible overlay must not open a photo beneath it.
-                    builder: (context, child) => Opacity(
-                      opacity: Curves.easeOutCubic.transform(
-                        _panelMotion.value,
-                      ),
-                      child: child,
-                    ),
+                    builder: (context, child) =>
+                        Opacity(opacity: _panelMotion.value, child: child),
                     child: GestureDetector(
                       key: const ValueKey('album-panel-scrim'),
                       behavior: HitTestBehavior.opaque,
@@ -1519,150 +1643,156 @@ class _AlbumFoldersPageState extends State<AlbumFoldersPage>
                     ),
                   ),
                 ),
-              if (_expanded || !_panelMotion.isDismissed)
+              if (_panelVisible)
                 Positioned(
                   left: 0,
                   top: inset,
                   bottom: inset,
-                  width: math.min(320, constraints.maxWidth * .74),
+                  width: width,
                   child: AnimatedBuilder(
                     animation: _panelMotion,
                     builder: (context, child) => FractionalTranslation(
-                      translation: Offset(
-                        Curves.easeOutCubic.transform(_panelMotion.value) - 1,
-                        0,
-                      ),
-                      child: IgnorePointer(ignoring: !_expanded, child: child),
+                      translation: Offset(_panelMotion.value - 1, 0),
+                      child: child,
                     ),
                     child: GestureDetector(
-                      onHorizontalDragStart: (_) => _closeDistance = 0,
-                      onHorizontalDragUpdate: (d) {
-                        if (_drag == null) {
-                          _closeDistance += d.primaryDelta ?? 0;
-                        }
-                      },
-                      onHorizontalDragEnd: (d) {
-                        if (_drag == null &&
-                            (_closeDistance < -48 ||
-                                (d.primaryVelocity ?? 0) < -450)) {
-                          _setExpanded(false);
-                        }
-                      },
-                      child: ValueListenableBuilder<int?>(
-                        valueListenable: widget.opacity,
-                        builder: (context, opacity, child) => GlassSurface(
-                          key: const ValueKey('album-management-panel'),
-                          opacity:
-                              (opacity ??
-                                  (Theme.of(context).brightness ==
-                                          Brightness.dark
-                                      ? 90
-                                      : 86)) /
-                              100,
-                          borderRadius: PhotoTreeStyle.panelRadius,
-                          child: child!,
-                        ),
-                        child: Material(
-                          type: MaterialType.transparency,
-                          child: Theme(
-                            data: _sidebarTheme(),
-                            child: ListTileTheme(
-                              data: ListTileThemeData(
-                                visualDensity: VisualDensity.standard,
-                                minTileHeight: 48,
-                                selectedTileColor: Theme.of(context)
-                                    .colorScheme
-                                    .primaryContainer,
-                                minLeadingWidth: 24,
-                                horizontalTitleGap: 12,
-                                contentPadding: const EdgeInsets.only(
-                                  left: 12,
-                                  right: 0,
-                                ),
-                                titleTextStyle: Theme.of(context)
-                                    .textTheme
-                                    .bodyMedium!
-                                    .copyWith(
-                                      fontSize: 16,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurface,
-                                    ),
-                                subtitleTextStyle: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall!
-                                    .copyWith(
-                                      fontSize: 12,
-                                      color: _sidebarSecondary,
-                                    ),
-                              ),
-                              child: Column(
-                                children: [
-                                  Row(
-                                    children: [
-                                      const SizedBox(width: 16),
-                                      Expanded(
-                                        child: Text(
-                                          context.tr('相册管理'),
-                                          style: TextStyle(
-                                            fontSize: 19,
-                                            height: 26 / 19,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                      IconButton(
-                                        tooltip: context.tr('整理说明'),
-                                        icon: Icon(
-                                          Icons.help_outline,
-                                          size: 20,
-                                        ),
-                                        onPressed: () => showDialog<void>(
-                                          context: context,
-                                          builder: (_) =>
-                                              const _OrganizationHelpDialog(),
-                                        ),
-                                      ),
-                                      IconButton(
-                                        key: const ValueKey('sidebar-close'),
-                                        tooltip: context.tr('收起相册管理'),
-                                        onPressed: () => _setExpanded(false),
-                                        icon: Icon(Icons.chevron_left),
-                                      ),
-                                    ],
+                      behavior: HitTestBehavior.opaque,
+                      dragStartBehavior: DragStartBehavior.down,
+                      // Without a tap competitor, the drag wins on pointer down
+                      // over the disabled panel and a tap catches the spring.
+                      onTap: _expanded ? null : () => _setExpanded(false),
+                      onHorizontalDragStart: (_) => _startPanelDrag(),
+                      onHorizontalDragUpdate: (d) => _movePanel(d, width),
+                      onHorizontalDragEnd: (d) =>
+                          _releasePanel(d.primaryVelocity ?? 0, width),
+                      onHorizontalDragCancel: () => _releasePanel(0, width),
+                      child: IgnorePointer(
+                        ignoring: !_expanded,
+                        child: ValueListenableBuilder<int?>(
+                          valueListenable: widget.opacity,
+                          builder: (context, opacity, child) => GlassSurface(
+                            key: const ValueKey('album-management-panel'),
+                            opacity:
+                                (opacity ??
+                                    (Theme.of(context).brightness ==
+                                            Brightness.dark
+                                        ? 90
+                                        : 86)) /
+                                100,
+                            borderRadius: const BorderRadius.horizontal(
+                              right: Radius.circular(26),
+                            ),
+                            child: child!,
+                          ),
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: Theme(
+                              data: _sidebarTheme(),
+                              child: ListTileTheme(
+                                data: ListTileThemeData(
+                                  visualDensity: VisualDensity.standard,
+                                  minTileHeight: 48,
+                                  selectedTileColor: Theme.of(context)
+                                      .colorScheme
+                                      .primaryContainer,
+                                  minLeadingWidth: 24,
+                                  horizontalTitleGap: 12,
+                                  contentPadding: const EdgeInsets.only(
+                                    left: 12,
+                                    right: 0,
                                   ),
-                                  Expanded(
-                                    child: ready
-                                        ? _management(org.albums)
-                                        : Center(
-                                            child: Column(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Text(
-                                                  org.phase ==
-                                                          OrganizationPhase
-                                                              .loading
-                                                      ? context.tr('正在加载相册分类…')
-                                                      : context.tr(
-                                                          '相册分类暂时无法加载，原有分类已保留',
-                                                        ),
-                                                ),
-                                                TextButton(
-                                                  onPressed:
-                                                      org.phase ==
-                                                          OrganizationPhase
-                                                              .loading
-                                                      ? null
-                                                      : org.load,
-                                                  child: Text(
-                                                    context.tr('重试加载'),
-                                                  ),
-                                                ),
-                                              ],
+                                  titleTextStyle: Theme.of(context)
+                                      .textTheme
+                                      .bodyMedium!
+                                      .copyWith(
+                                        fontSize: 15,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurface,
+                                      ),
+                                  subtitleTextStyle: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall!
+                                      .copyWith(
+                                        fontSize: 12,
+                                        color: _sidebarSecondary,
+                                      ),
+                                ),
+                                child: Column(
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const SizedBox(width: 16),
+                                        Expanded(
+                                          child: Text(
+                                            context.tr('照片库'),
+                                            style: TextStyle(
+                                              fontSize: 17,
+                                              height: 22 / 17,
+                                              fontWeight: FontWeight.w600,
                                             ),
                                           ),
-                                  ),
-                                ],
+                                        ),
+                                        IconButton(
+                                          tooltip: context.tr('整理说明'),
+                                          icon: Icon(
+                                            Icons.info_outline_rounded,
+                                            size: 19,
+                                            color: _sidebarSecondary,
+                                          ),
+                                          onPressed: () => showDialog<void>(
+                                            context: context,
+                                            builder: (_) =>
+                                                const _OrganizationHelpDialog(),
+                                          ),
+                                        ),
+                                        IconButton(
+                                          key: const ValueKey('sidebar-close'),
+                                          tooltip: context.tr('收起相册管理'),
+                                          onPressed: () => _setExpanded(false),
+                                          icon: Icon(
+                                            Icons.chevron_left_rounded,
+                                            size: 22,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                      ],
+                                    ),
+                                    Expanded(
+                                      child: ready
+                                          ? _management(org.albums)
+                                          : Center(
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    org.phase ==
+                                                            OrganizationPhase
+                                                                .loading
+                                                        ? context.tr(
+                                                            '正在加载相册分类…',
+                                                          )
+                                                        : context.tr(
+                                                            '相册分类暂时无法加载，原有分类已保留',
+                                                          ),
+                                                  ),
+                                                  TextButton(
+                                                    onPressed:
+                                                        org.phase ==
+                                                            OrganizationPhase
+                                                                .loading
+                                                        ? null
+                                                        : org.load,
+                                                    child: Text(
+                                                      context.tr('重试加载'),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -1949,21 +2079,9 @@ class _CreationMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget choice(
-      String value,
-      IconData icon,
-      String title,
-      String subtitle,
-    ) => Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Material(
-        color: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+    final colors = Theme.of(context).colorScheme;
+    Widget choice(String value, IconData icon, String title, String subtitle) =>
+        InkWell(
           onTap: () => Navigator.pop(context, value),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 64),
@@ -1971,8 +2089,8 @@ class _CreationMenu extends StatelessWidget {
               padding: const EdgeInsets.all(12),
               child: Row(
                 children: [
-                  Icon(icon, size: 24),
-                  const SizedBox(width: 12),
+                  SettingsIcon(icon),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1994,14 +2112,14 @@ class _CreationMenu extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  const Icon(Icons.chevron_right, size: 20),
+                  PhotoTreeStyle.disclosureChevron(
+                    Theme.of(context).colorScheme,
+                  ),
                 ],
               ),
             ),
           ),
-        ),
-      ),
-    );
+        );
     return Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
@@ -2009,7 +2127,7 @@ class _CreationMenu extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: 360),
       child: GlassSurface(
         key: const ValueKey('creation-menu'),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: PhotoTreeStyle.menuRadius,
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(
@@ -2024,13 +2142,10 @@ class _CreationMenu extends StatelessWidget {
                     children: [
                       Text(
                         context.tr('新建'),
-                        style: TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
                       const SizedBox(height: 16),
-                      if (missing) Text(context.tr('原位置已失效，已改为根目录')),
+                      if (missing) Text(context.tr('原位置已失效，已改为顶层')),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
@@ -2065,19 +2180,38 @@ class _CreationMenu extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 8),
-                      choice(
-                        'folder',
-                        Icons.create_new_folder_outlined,
-                        context.tr('相册文件夹'),
-                        context.tr('应用内分类'),
-                      ),
-                      if (canCreateAlbum)
-                        choice(
-                          'album',
-                          Icons.photo_album_outlined,
-                          context.tr('相册'),
-                          context.tr('真实目录'),
+                      Material(
+                        color: colors.onSurface.withValues(
+                          alpha: colors.brightness == Brightness.dark
+                              ? .07
+                              : .045,
                         ),
+                        borderRadius: BorderRadius.circular(14),
+                        clipBehavior: Clip.antiAlias,
+                        child: Column(
+                          children: [
+                            choice(
+                              'folder',
+                              Icons.create_new_folder_outlined,
+                              context.tr('相册文件夹'),
+                              context.tr('仅在应用内归类相册'),
+                            ),
+                            if (canCreateAlbum) ...[
+                              const Divider(
+                                height: .5,
+                                thickness: .5,
+                                indent: 52,
+                              ),
+                              choice(
+                                'album',
+                                Icons.photo_album_outlined,
+                                context.tr('相册'),
+                                context.tr('在手机存储新建目录'),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),

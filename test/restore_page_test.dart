@@ -16,6 +16,17 @@ import 'package:phototree/ui/library_shell.dart';
 import 'backup_restore_test.dart' show Harness;
 
 void main() {
+  void expectReadableLocations() {
+    for (final key in [
+      'external_primary:',
+      '@pending-album-',
+      pendingAlbumPrefix,
+      'null',
+    ]) {
+      expect(find.textContaining(key), findsNothing);
+    }
+  }
+
   testWidgets(
     'cancelling pending task keeps its next action distinct from file restore',
     (t) async {
@@ -121,6 +132,52 @@ void main() {
     });
   }
 
+  for (final key in [
+    'external_primary:Pictures/Camera',
+    '@pending-album-1',
+    null,
+  ]) {
+    testWidgets('preview without name or directory hides source key $key', (
+      t,
+    ) async {
+      await t.binding.setSurfaceSize(const Size(800, 1800));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final h = Harness();
+      await h.init();
+      addTearDown(h.close);
+      h.input.bytes = const BackupCodec().encode(
+        BackupDocument(
+          organization: h.document().organization,
+          albums: [BackupAlbum(id: 'a', sourceKey: key)],
+          favorites: [],
+        ),
+      );
+      await t.pumpWidget(MaterialApp(home: RestorePage(restore: h.restore)));
+      for (final title in ['选择备份文件', '开始关联相册', '查看位置']) {
+        await t.tap(find.text(title));
+        await t.pumpAndSettle();
+      }
+      expectReadableLocations();
+      if (key?.contains(':') == true) {
+        expect(find.text('Pictures/Camera'), findsOneWidget);
+      }
+      final label = key == null
+          ? '未知'
+          : key.startsWith('@')
+          ? '待关联'
+          : 'Camera';
+      await t.tap(find.text(label).first);
+      await t.pumpAndSettle();
+      for (final title in ['暂不关联（保留待关联记录）', '核对收藏关联', '查看变更预览', '查看目标分类与顺序']) {
+        await t.tap(find.text(title));
+        await t.pumpAndSettle();
+      }
+      expect(find.textContaining('相册顺序：Imported'), findsOneWidget);
+      expectReadableLocations();
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets(
     'normal UI requires directory confirmation and product replacement confirmation',
     (tester) async {
@@ -143,7 +200,22 @@ void main() {
         isNull,
       );
       expect(h.journal.prepares, 0);
+      await tester.tap(find.text('查看位置'));
+      await tester.pumpAndSettle();
+      expect(find.text('Old/'), findsOneWidget);
+      expectReadableLocations();
       await tester.ensureVisible(find.text('Old'));
+      await tester.tap(find.text('Old'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('原相册位置'));
+      await tester.pumpAndSettle();
+      expectReadableLocations();
+      await tester.tap(find.text('Pictures/B/'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('查看位置'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pictures/B/'), findsOneWidget);
+      expectReadableLocations();
       await tester.tap(find.text('Old'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('暂不关联（保留待关联记录）'));
@@ -154,6 +226,10 @@ void main() {
       await tester.tap(find.text('查看变更预览'));
       await tester.pumpAndSettle();
       expect(find.text('待关联相册'), findsOneWidget);
+      await tester.tap(find.text('查看目标分类与顺序'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('相册顺序：Imported → Old'), findsOneWidget);
+      expectReadableLocations();
       expect(h.journal.prepares, 0);
       await tester.ensureVisible(find.text('确认整体替换'));
       await tester.tap(find.text('确认整体替换'));

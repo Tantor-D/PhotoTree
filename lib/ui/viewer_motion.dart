@@ -4,6 +4,7 @@ import 'package:flutter/animation.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/physics.dart';
 
 enum ViewerGesture { pending, pan, page, dismiss, pinch }
 
@@ -13,12 +14,12 @@ class ViewerMotion extends ChangeNotifier {
     // Keep a public input name while updates go through the preference setter.
     // ignore: prefer_initializing_formals
     : _reduceAnimations = reduceAnimations {
-    _driver = AnimationController(
-      vsync: vsync,
-      duration: const Duration(milliseconds: 300),
-    );
+    _driver = AnimationController.unbounded(vsync: vsync);
     _driver.addListener(() {
-      final t = Curves.easeOutCubic.transform(_driver.value);
+      // Completion is published once, with exact coordinates, by the status listener.
+      if (!_driver.isAnimating) return;
+      final t = _driver.value.clamp(0.0, 1.0);
+      cornerRadius = _fromRadius + (_toRadius - _fromRadius) * t;
       rect = Rect.lerp(_from, _to, t)!;
       background = _fromBackground + (_toBackground - _fromBackground) * t;
       page = _fromPage + (_toPage - _fromPage) * t;
@@ -27,12 +28,19 @@ class ViewerMotion extends ChangeNotifier {
     });
     _driver.addStatusListener((status) {
       if (status == AnimationStatus.completed) {
-        final done = _done;
-        _done = null;
-        done?.call();
+        _finish();
       }
     });
   }
+  static const pageGap = 20.0;
+  // Critical damping, settling within a sub-pixel around 300 ms.
+  static const _spring = SpringDescription(
+    mass: 1,
+    stiffness: 1089,
+    damping: 66,
+  );
+  double cornerRadius = 0, _startRadius = 0, _fromRadius = 0, _toRadius = 0;
+  Offset _dismissVelocity = Offset.zero;
   late final AnimationController _driver;
   bool _reduceAnimations;
   bool allowZoom = true;
@@ -43,7 +51,7 @@ class ViewerMotion extends ChangeNotifier {
   set reduceAnimations(bool value) {
     if (_reduceAnimations == value) return;
     _reduceAnimations = value;
-    if (value && animating) _finishWithoutAnimation();
+    if (value && animating) _finish();
   }
 
   Size viewport = Size.zero;
@@ -103,17 +111,19 @@ class ViewerMotion extends ChangeNotifier {
     page = 0;
     background = 1;
     imageOpacity = 1;
+    cornerRadius = origin == null ? 0 : 4;
     if (origin != null) {
       rect = origin;
       background = 0;
       if (startOpening) {
-        animate(base, duration: const Duration(milliseconds: 260));
+        animate(base);
       }
     }
   }
 
   void stop() {
     _done = null;
+    _dismissVelocity = Offset.zero;
     _driver.stop();
   }
 
@@ -128,30 +138,49 @@ class ViewerMotion extends ChangeNotifier {
     double offset = 0,
     double opacity = 1,
     VoidCallback? done,
-    Duration duration = const Duration(milliseconds: 300),
+    Offset velocity = Offset.zero,
+    double radius = 0,
   }) {
     stop();
+    _fromRadius = cornerRadius;
+    _toRadius = radius;
     _fromOpacity = imageOpacity;
-    _toOpacity = opacity;
+    _toOpacity = opacity.clamp(0.0, 1.0);
     _from = rect;
     _to = target;
     _fromBackground = background;
-    _toBackground = backdrop;
+    _toBackground = backdrop.clamp(0.0, 1.0);
     _fromPage = page;
     _toPage = offset;
     _done = done;
     if (_reduceAnimations) {
-      _finishWithoutAnimation();
+      _finish();
       return;
     }
-    _driver.duration = duration;
-    _driver.forward(from: 0);
+    final travel = offset != page
+        ? Offset(offset - page, 0)
+        : target.center - rect.center;
+    final speed = travel.distanceSquared < 1
+        ? 0.0
+        : ((velocity.dx * travel.dx + velocity.dy * travel.dy) /
+                  travel.distanceSquared)
+              .clamp(-12.0, 12.0);
+    _driver.animateWith(
+      SpringSimulation(
+        _spring,
+        0,
+        1,
+        speed,
+        tolerance: const Tolerance(distance: .001, velocity: .04),
+      ),
+    );
   }
 
-  void _finishWithoutAnimation() {
+  void _finish() {
     _driver.stop();
     final done = _done;
     _done = null;
+    cornerRadius = _toRadius;
     rect = _to;
     background = _toBackground;
     page = _toPage;
@@ -162,6 +191,8 @@ class ViewerMotion extends ChangeNotifier {
 
   void close(Rect? target, VoidCallback done) => animate(
     target ?? rect,
+    velocity: _dismissVelocity,
+    radius: target == null ? 12 : 2,
     backdrop: 0,
     opacity: target == null ? 0 : 1,
     done: done,
@@ -173,6 +204,7 @@ class ViewerMotion extends ChangeNotifier {
     page = 0;
     background = 1;
     imageOpacity = 1;
+    cornerRadius = 0;
     notifyListeners();
   }
 
@@ -195,6 +227,7 @@ class ViewerMotion extends ChangeNotifier {
           double.infinity,
         );
   void _capture() {
+    _startRadius = cornerRadius;
     _startRect = rect;
     _startPoint = _center;
     _distance = _span;
@@ -226,10 +259,13 @@ class ViewerMotion extends ChangeNotifier {
     if (_pointers.length > 1) {
       if (!allowZoom) return;
       gesture = ViewerGesture.pinch;
-      final ratio =
-          (_span / _distance * _startRect.width / base.width).clamp(.8, 4.4) *
-          base.width /
-          _startRect.width;
+      final raw = _span / _distance * _startRect.width / base.width;
+      final elastic = switch (raw) {
+        < 1 => 1 - .32 * (1 - 1 / (1 + (1 - raw) * 2.2)),
+        > 4 => 4 + .85 * (1 - 1 / (1 + (raw - 4) * .9)),
+        _ => raw,
+      };
+      final ratio = elastic * base.width / _startRect.width;
       final point = _center - (_startPoint - _startRect.topLeft) * ratio;
       rect = Rect.fromLTWH(
         point.dx,
@@ -250,6 +286,10 @@ class ViewerMotion extends ChangeNotifier {
         page = (desired > 0 ? canPrevious : canNext) ? desired : desired * .22;
       } else if (gesture == ViewerGesture.dismiss) {
         final dy = math.max(0.0, delta.dy);
+        cornerRadius =
+            _startRadius +
+            (12 - _startRadius) *
+                (dy / (viewport.height * .25)).clamp(0.0, 1.0);
         final shrink = (1 - dy / viewport.height * .4).clamp(.6, 1.0);
         rect = Rect.fromCenter(
           center: _startRect.center + delta,
@@ -294,7 +334,7 @@ class ViewerMotion extends ChangeNotifier {
         _lastTap = event.timeStamp;
         _tapPosition = event.localPosition;
         onTap?.call();
-        if (scale < 1 || background < 1) animate(base);
+        if (scale < 1 || background < 1 || page != 0) animate(base);
       }
       return;
     }
@@ -309,15 +349,17 @@ class ViewerMotion extends ChangeNotifier {
               page * velocity.dx > 0);
       animate(
         base,
-        offset: allowed && commit ? -direction * viewport.width : 0,
+        velocity: velocity,
+        offset: allowed && commit ? -direction * (viewport.width + pageGap) : 0,
         done: allowed && commit ? () => onPage?.call(direction) : null,
       );
     } else if (gesture == ViewerGesture.dismiss) {
       final dy = rect.center.dy - _startRect.center.dy;
       if (dy > viewport.height * .25 || (dy > 48 && velocity.dy > 900)) {
+        _dismissVelocity = velocity;
         onDismiss?.call();
       } else {
-        animate(base);
+        animate(base, velocity: velocity);
       }
     } else {
       final zoom = scale.clamp(1.0, 4.0);
@@ -329,6 +371,7 @@ class ViewerMotion extends ChangeNotifier {
             height: base.height * zoom,
           ),
         ),
+        velocity: gesture == ViewerGesture.pan ? velocity : Offset.zero,
       );
     }
   }

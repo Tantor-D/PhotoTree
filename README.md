@@ -51,7 +51,7 @@ Suppose you have albums called *Hangzhou* and *Suzhou*. Create a *Travel* folder
 
 PhotoTree reads photos and videos on your phone and stores album groupings in a local database. You can browse and organize your albums offline without an account.
 
-The verified Android release APK (0.3.12+87) does not request the internet permission (`INTERNET`). It declares `ACCESS_NETWORK_STATE`, which allows it to check the connection status. Debug and profile builds declare the internet permission for Flutter development tools.
+The verified Android release APK (0.3.13+88) does not request the internet permission (`INTERNET`). It declares `ACCESS_NETWORK_STATE`, which allows it to check the connection status. Debug and profile builds declare the internet permission for Flutter development tools.
 
 On Android versions that support partial access, you can choose which photos and videos PhotoTree can see. Organization backup and restore may request access to original media (`ACCESS_MEDIA_LOCATION`) to fingerprint the original files. When you export a backup, you choose its destination in the system file picker.
 
@@ -74,7 +74,7 @@ PHOTOTREE_CONTRIBUTOR_DEBUG=true flutter build apk --debug
 PHOTOTREE_CONTRIBUTOR_DEBUG=true flutter run --debug
 ```
 
-Organization backups use the `phototree-organization-backup` identifier. Version 0.3.12 can restore backups exported by 0.3.11+86. It rejects older identifiers before showing a restore preview.
+Organization backups use the `phototree-organization-backup` identifier. Version 0.3.13 can restore backups exported by 0.3.11+86 and 0.3.12+87. It rejects older identifiers before showing a restore preview.
 
 See [Contributing](CONTRIBUTING.md) for the tested toolchain and pull request checklist, and [Security](SECURITY.md) to report a vulnerability.
 

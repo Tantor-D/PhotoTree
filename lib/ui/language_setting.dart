@@ -32,26 +32,48 @@ class LanguageSetting extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ListTile(
-          leading: const Icon(Icons.language),
-          title: const Text('语言 / Language'),
-          subtitle: Text((scope?.selection ?? InterfaceLanguage.system).label),
+          leading: const SettingsIcon(Icons.language_rounded),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 4,
+          ),
+          trailing: PhotoTreeStyle.disclosureChevron(
+            Theme.of(context).colorScheme,
+          ),
+          title: Text(context.tr('语言')),
+          subtitle: Text(
+            context.tr((scope?.selection ?? InterfaceLanguage.system).label),
+          ),
           onTap: scope == null
               ? null
               : () async {
                   final choice = await showDialog<InterfaceLanguage>(
                     context: context,
                     builder: (dialog) => SimpleDialog(
-                      title: const Text('语言 / Language'),
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: PhotoTreeStyle.panelRadius,
+                      ),
+                      title: Text(context.tr('语言')),
                       children: [
-                        for (final language in InterfaceLanguage.values)
+                        for (final language in InterfaceLanguage.values) ...[
+                          if (language.index != 0)
+                            const Divider(
+                              height: .5,
+                              thickness: .5,
+                              indent: 16,
+                            ),
                           ListTile(
-                            title: Text(language.label),
+                            title: Text(context.tr(language.label)),
                             selected: language == scope.selection,
                             trailing: language == scope.selection
-                                ? const Icon(Icons.check)
+                                ? Icon(
+                                    Icons.check_rounded,
+                                    color: Theme.of(dialog).colorScheme.primary,
+                                  )
                                 : null,
                             onTap: () => Navigator.pop(dialog, language),
                           ),
+                        ],
                       ],
                     ),
                   );

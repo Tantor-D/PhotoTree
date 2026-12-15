@@ -5,11 +5,13 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phototree/library/views.dart';
 import 'package:phototree/media/browser.dart';
 import 'package:phototree/organization/organization.dart';
 import 'package:phototree/ui/library_shell.dart';
+import 'package:phototree/ui/interface_strings.dart';
 import 'package:phototree/ui/photo_grid.dart';
 import 'package:phototree/ui/visual_style.dart';
 
@@ -22,6 +24,8 @@ void main() {
 
   Future<void> mount(
     WidgetTester t, {
+    bool english = false,
+    int count = 120,
     double width = 400,
     double height = 800,
     double scale = 1,
@@ -32,7 +36,7 @@ void main() {
     Future<void> Function(int?)? save,
   }) async {
     final h = Harness();
-    h.media.items = List.generate(120, (i) => photo(i + 1));
+    h.media.items = List.generate(count, (i) => photo(i + 1));
     h.media.image = () async => base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==',
     );
@@ -46,6 +50,8 @@ void main() {
     addTearDown(h.dispose);
     await t.pumpWidget(
       MaterialApp(
+        locale: english ? const Locale('en') : null,
+        localizationsDelegates: english ? const [InterfaceStrings()] : null,
         theme: photoTreeTheme(brightness),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(
@@ -68,6 +74,94 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  for (final config in [
+    (400.0, 800.0, 1.0),
+    (400.0, 800.0, 1.3),
+    (320.0, 640.0, 2.0),
+    (640.0, 320.0, 2.0),
+  ]) {
+    testWidgets('English density and settings fit $config', (t) async {
+      await mount(
+        t,
+        english: true,
+        width: config.$1,
+        height: config.$2,
+        scale: config.$3,
+      );
+      await t.tap(find.byTooltip('More'));
+      await t.pumpAndSettle();
+      expect(find.byType(GridDensityGlyph), findsNWidgets(3));
+      expect(find.text('Operation history'), findsNothing);
+      final tops = <double>[];
+      for (final label in ['Roomy', 'Compact', 'Dense']) {
+        final text = find.text(label);
+        if (config.$3 == 1.3) {
+          final paragraph = t.renderObject<RenderParagraph>(text);
+          expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+          expect(paragraph.text.toPlainText(), label);
+        }
+        tops.add(t.getTopLeft(text).dy);
+        expect(t.getSize(text).width, greaterThan(0));
+      }
+      if (config.$3 == 1) {
+        expect(tops.toSet(), hasLength(1));
+        expect(find.byIcon(Icons.check_rounded), findsNothing);
+      } else {
+        expect(tops[1], greaterThan(tops[0]));
+        expect(tops[2], greaterThan(tops[1]));
+      }
+      await t.ensureVisible(find.text('Settings'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Settings'));
+      await t.pumpAndSettle();
+      expect(find.text('Language'), findsOneWidget);
+      await t.scrollUntilVisible(find.text('Operation history'), 150);
+      expect(find.text('Data & History'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  for (final english in [false, true]) {
+    testWidgets(
+      'formatted counts and photo-only selection keep the grid fixed English=$english',
+      (t) async {
+        await mount(t, english: english, count: 1000);
+        expect(find.text(english ? '1,000 items' : '1,000 项'), findsOneWidget);
+        expect(find.textContaining('Items:'), findsNothing);
+        final grid = find.byKey(const ValueKey('photo-grid'));
+        final element = t.element(grid);
+        final controller = t.widget<ListView>(grid).controller!;
+        controller.jumpTo(500);
+        await t.pumpAndSettle();
+        final tiles = find.byType(PhotoTile).hitTestable();
+        final point = t.getTopLeft(tiles.first);
+        void stable() {
+          expect(t.element(grid), same(element));
+          expect(controller.offset, 500);
+          expect(t.getTopLeft(tiles.first), point);
+        }
+
+        await t.tap(find.byTooltip(english ? 'Select media' : '选择媒体'));
+        await t.pumpAndSettle();
+        stable();
+        for (final i in [0, 1]) {
+          await t.tap(tiles.at(i));
+          await t.pumpAndSettle();
+          stable();
+        }
+        expect(find.text(english ? '2 selected' : '已选 2 项'), findsOneWidget);
+        expect(
+          find.textContaining(english ? 'Videos: 0' : '视频 0'),
+          findsNothing,
+        );
+        expect(find.text(english ? '2 photos' : '2 张图片'), findsNothing);
+        await t.tap(find.byTooltip(english ? 'Exit selection' : '退出选择'));
+        await t.pumpAndSettle();
+        stable();
+      },
+    );
+  }
+
   Future<void> sidebar(WidgetTester t) async {
     await t.tap(find.byKey(const ValueKey('album-panel-toggle')));
     await t.pumpAndSettle();
@@ -83,6 +177,124 @@ void main() {
   }
 
   testWidgets(
+    'interrupted grid swipe settles before pointer up and can reopen',
+    (t) async {
+      await mount(t);
+      final panel = find.byKey(const ValueKey('album-management-panel'));
+      const start = Offset(120, 400);
+      final finger = await t.startGesture(start);
+      await finger.moveBy(const Offset(90, 0));
+      await t.pump();
+      expect(t.getRect(panel).right, closeTo(90, .01));
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(panel, findsNothing);
+      expect(find.byKey(const ValueKey('album-panel-scrim')), findsNothing);
+      await finger.moveBy(const Offset(50, 0));
+      await finger.up();
+      await t.pumpAndSettle();
+      expect(panel, findsNothing);
+      await t.dragFrom(start, const Offset(200, 0));
+      await t.pumpAndSettle();
+      expect(t.getRect(panel).left, 0);
+    },
+  );
+
+  testWidgets('sidebar tracks both directions and can catch a closing spring', (
+    t,
+  ) async {
+    await mount(t);
+    final panel = find.byKey(const ValueKey('album-management-panel'));
+    final scrim = find.byKey(const ValueKey('album-panel-scrim'));
+    final edge = await t.startGesture(const Offset(120, 400));
+    await edge.moveBy(const Offset(30, 0));
+    await t.pump();
+    final start = t.getRect(panel);
+    expect(start.right, closeTo(30, .01));
+    await edge.moveBy(const Offset(190, 0));
+    await t.pump();
+    expect(t.getRect(panel).left, closeTo(start.left + 190, .01));
+    await edge.up();
+    await t.pumpAndSettle();
+    expect(t.getRect(panel).left, 0);
+    final close = await t.startGesture(const Offset(274, 350));
+    await close.moveBy(const Offset(-30, 0));
+    await t.pump();
+    final before = t.getRect(panel).left;
+    expect(before, closeTo(-30, .01));
+    await close.moveBy(const Offset(-140, 0));
+    await t.pump();
+    expect(t.getRect(panel).left, closeTo(before - 140, .01));
+    await close.up();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 40));
+    expect(scrim, findsOneWidget);
+    final moving = t.getRect(panel).left;
+    expect(moving, lessThan(before - 140));
+    final grab = await t.startGesture(const Offset(20, 350));
+    await grab.moveBy(const Offset(24, 0));
+    await t.pump();
+    final caught = t.getRect(panel).left;
+    await t.pump(const Duration(milliseconds: 80));
+    expect(t.getRect(panel).left, closeTo(caught, .01));
+    await grab.moveBy(const Offset(125, 0));
+    await t.pump();
+    expect(t.getRect(panel).left, closeTo(caught + 125, .01));
+    await grab.up();
+    await t.pumpAndSettle();
+    expect(t.getRect(panel).left, 0);
+    await t.tapAt(const Offset(380, 340));
+    await t.pumpAndSettle();
+    expect(scrim, findsNothing);
+  });
+
+  testWidgets(
+    'grid swipe opens sidebar but back edge, pinch and selection do not',
+    (t) async {
+      await mount(t);
+      final panel = find.byKey(const ValueKey('album-management-panel'));
+      const start = Offset(120, 400);
+      const delta = Offset(200, 0);
+      await t.dragFrom(const Offset(5, 400), delta);
+      await t.pumpAndSettle();
+      expect(panel, findsNothing);
+      final a = await t.startGesture(start);
+      final b = await t.startGesture(const Offset(80, 400));
+      await a.moveBy(delta);
+      await t.pump();
+      expect(panel, findsNothing);
+      await a.cancel();
+      await b.cancel();
+      await t.pumpAndSettle();
+      await t.dragFrom(start, delta);
+      await t.pumpAndSettle();
+      expect(t.getRect(panel).left, 0);
+      await t.tapAt(const Offset(380, 340));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('选择媒体'));
+      await t.pumpAndSettle();
+      await t.dragFrom(start, delta);
+      await t.pumpAndSettle();
+      expect(panel, findsNothing);
+      expect(find.textContaining(RegExp(r'已选 [2-9] 项')), findsOneWidget);
+    },
+  );
+
+  testWidgets('dark grid uses muted tile fill and always bounces', (t) async {
+    await mount(t, brightness: Brightness.dark);
+    final list = t.widget<ListView>(find.byKey(const ValueKey('photo-grid')));
+    expect(list.physics, isA<BouncingScrollPhysics>());
+    expect(list.physics!.parent, isA<AlwaysScrollableScrollPhysics>());
+    final fill = find.descendant(
+      of: find.byType(PhotoTile).first,
+      matching: find.byType(ColoredBox),
+    );
+    expect(t.widget<ColoredBox>(fill.first).color, const Color(0xFF1C1C1E));
+  });
+
+  testWidgets(
     'folder input remains reachable above a tall landscape keyboard',
     (t) async {
       await mount(
@@ -93,6 +305,8 @@ void main() {
         safe: const EdgeInsets.only(top: 28),
       );
       await sidebar(t);
+      await t.ensureVisible(find.byTooltip('新建'));
+      await t.pumpAndSettle();
       await t.tap(find.byTooltip('新建'));
       await t.pumpAndSettle();
       await t.ensureVisible(find.text('相册文件夹'));
@@ -148,10 +362,7 @@ void main() {
         final select = find.byTooltip('选择媒体');
         expect(t.getSize(select).height, greaterThanOrEqualTo(48));
         expect(
-          find.descendant(
-            of: select,
-            matching: find.byIcon(Icons.check_box_outlined),
-          ),
+          find.descendant(of: select, matching: find.text('选择')),
           findsOneWidget,
         );
         await t.tap(select);
@@ -175,15 +386,11 @@ void main() {
                   matching: find.byType(SingleChildScrollView),
                 )
                 .first;
-            expect(t.getSize(menu).width, 232);
-            expect(t.getSize(option).height, 48);
+            expect(t.getSize(menu).width, 244);
+            expect(t.getSize(option).height, 52);
           }
-          final glyph = find.descendant(
-            of: option,
-            matching: find.byWidgetPredicate(
-              (w) => w is SizedBox && w.width == 22 && w.height == 16,
-            ),
-          );
+          final glyph = find.byKey(ValueKey('density-glyph-${density.name}'));
+          expect(t.getSize(glyph), const Size.square(18));
           final label = find.descendant(
             of: option,
             matching: find.byType(Text),
@@ -219,7 +426,7 @@ void main() {
   }
 
   testWidgets(
-    'heading plus keeps covers and shares creation location flow with footer',
+    'heading plus keeps covers and supports creation location changes',
     (t) async {
       await mount(t);
       await org.create(rootFolder, '旅行');
@@ -227,21 +434,34 @@ void main() {
       final plus = find.byKey(const ValueKey('album-create-plus'));
       await t.ensureVisible(plus);
       final bounds = t.getRect(plus);
+      final rowMenu = find
+          .descendant(
+            of: find.byKey(const ValueKey('album-management-list')),
+            matching: find.byIcon(Icons.more_horiz_rounded),
+          )
+          .first;
+      final close = find.byKey(const ValueKey('sidebar-close'));
+      expect(
+        t.widget<Icon>(rowMenu).color,
+        PhotoTreeStyle.sidebarLightSecondary.withValues(alpha: .72),
+      );
+      expect(t.getCenter(rowMenu).dx, closeTo(bounds.center.dx, 2));
+      expect(t.getCenter(close).dx, closeTo(bounds.center.dx, 2));
       expect(bounds.width, greaterThanOrEqualTo(48));
       expect(bounds.height, greaterThanOrEqualTo(48));
       final before = org.snapshot;
       await t.tap(plus);
       await t.pumpAndSettle();
-      expect(find.text('根目录'), findsOneWidget);
+      expect(find.text('顶层'), findsOneWidget);
       await t.tap(find.text('更改位置'));
       await t.pumpAndSettle();
-      await t.tap(find.text('根目录 / 旅行'));
+      await t.tap(find.text('顶层 / 旅行'));
       await t.pumpAndSettle();
-      expect(find.text('根目录 / 旅行'), findsOneWidget);
+      expect(find.text('顶层 / 旅行'), findsOneWidget);
       await t.tap(find.text('相册文件夹'));
       await t.pumpAndSettle();
       expect(find.text('新建相册文件夹'), findsOneWidget);
-      expect(find.text('根目录 / 旅行'), findsOneWidget);
+      expect(find.text('顶层 / 旅行'), findsOneWidget);
       await t.enterText(find.byType(TextField), '新增文件夹');
       await t.tap(find.text('保存'));
       await t.pumpAndSettle();
@@ -252,6 +472,8 @@ void main() {
       expect(identical(before, org.snapshot), isFalse);
       expect(find.text('新增文件夹'), findsOneWidget);
       final after = org.snapshot;
+      await t.ensureVisible(find.byTooltip('新建'));
+      await t.pumpAndSettle();
       await t.tap(find.byTooltip('新建'));
       await t.pumpAndSettle();
       await t.tap(find.text('取消'));
@@ -405,12 +627,10 @@ void main() {
       expect(tree.height, greaterThan(panel.height * .60));
       await t.tap(find.text('收起设置'));
       await t.pumpAndSettle();
-      final creation = t.getRect(find.byTooltip('新建'));
       final collapsedTree = t.getRect(
         find.byKey(const ValueKey('album-management-list')),
       );
-      expect(creation.bottom, closeTo(panel.bottom, 1));
-      expect(collapsedTree.bottom, closeTo(creation.top, 1));
+      expect(collapsedTree.bottom, closeTo(panel.bottom, 1));
       expect(collapsedTree.height, greaterThan(tree.height));
     },
   );
@@ -465,19 +685,28 @@ void main() {
       expect(find.byKey(const ValueKey('root-folder')), findsNothing);
       await t.tap(find.byKey(ValueKey('folder-$folder')));
       await t.pumpAndSettle();
-      expect(find.text('新建位置：根目录 / 旅行'), findsOneWidget);
+      expect(find.text('相册 · 旅行'), findsOneWidget);
+      final path = find.byKey(const ValueKey('creation-location-path'));
+      await t.tap(find.byTooltip('新建'));
+      await t.pumpAndSettle();
+      expect(t.widget<Text>(path).data, '顶层 / 旅行');
+      await t.tap(find.text('取消'));
+      await t.pumpAndSettle();
       final heading = find.byKey(const ValueKey('album-section-heading'));
       await t.tap(heading);
       await t.pumpAndSettle();
-      expect(find.text('新建位置：根目录'), findsOneWidget);
+      expect(find.textContaining('新建位置：'), findsNothing);
       expect(
         find.descendant(of: heading, matching: find.text('相册')),
         findsOneWidget,
       );
       expect(t.widget<ListTile>(heading).selected, isFalse);
       expect(t.widget<PhotoGrid>(find.byType(PhotoGrid)).view, LibraryView.all);
+      await t.ensureVisible(find.byTooltip('新建'));
+      await t.pumpAndSettle();
       await t.tap(find.byTooltip('新建'));
       await t.pumpAndSettle();
+      expect(t.widget<Text>(path).data, '顶层');
       await t.tap(find.text('相册文件夹'));
       await t.pumpAndSettle();
       await t.enterText(find.byType(TextField), '顶层新建');
@@ -791,6 +1020,15 @@ void main() {
     await t.ensureVisible(find.text('恢复默认'));
     await t.tap(find.text('恢复默认'));
     await t.pumpAndSettle();
+    await t.scrollUntilVisible(
+      find.byTooltip('新建'),
+      64,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('album-management-list')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await t.pumpAndSettle();
     await t.tap(find.byTooltip('新建'));
     await t.pumpAndSettle();
     expect(find.text('相册文件夹'), findsOneWidget);
@@ -809,6 +1047,8 @@ void main() {
         (t) async {
           await mount(t, width: size.width, height: size.height, scale: scale);
           await sidebar(t);
+          await t.ensureVisible(find.byTooltip('新建'));
+          await t.pumpAndSettle();
           await t.tap(find.byTooltip('新建'));
           await t.pumpAndSettle();
           expect(t.takeException(), isNull);

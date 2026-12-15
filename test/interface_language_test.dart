@@ -68,10 +68,10 @@ void main() {
       final en = code == 'en';
       await t.tap(find.byTooltip(en ? 'More' : '更多'));
       await t.pumpAndSettle();
-      await t.tap(find.text(en ? 'More features' : '更多功能'));
+      await t.tap(find.text(en ? 'Settings' : '设置'));
       await t.pumpAndSettle();
       expect(find.text(en ? 'General' : '通用'), findsOneWidget);
-      expect(find.text('跟随系统 / System default'), findsOneWidget);
+      expect(find.text(en ? 'System default' : '跟随系统'), findsOneWidget);
       expect(find.byTooltip(en ? 'Back' : '返回'), findsOneWidget);
     });
   }
@@ -94,7 +94,11 @@ void main() {
       }
 
       Future<void> choose(String label) async {
-        await t.tap(find.text('语言 / Language'));
+        await t.tap(
+          find.text(
+            find.text('General').evaluate().isNotEmpty ? 'Language' : '语言',
+          ),
+        );
         await t.pumpAndSettle();
         await t.tap(find.text(label).last);
         await t.pumpAndSettle();
@@ -129,8 +133,8 @@ void main() {
       final photos = h.browser.photos.toList();
       await t.tap(find.byTooltip('更多'));
       await t.pumpAndSettle();
-      await t.ensureVisible(find.text('更多功能'));
-      await t.tap(find.text('更多功能'));
+      await t.ensureVisible(find.text('设置'));
+      await t.tap(find.text('设置'));
       await t.pumpAndSettle();
       await choose('English');
       expect(find.text('General'), findsOneWidget);
@@ -152,10 +156,10 @@ void main() {
       expect(find.byTooltip('More'), findsOneWidget);
       await t.tap(find.byTooltip('More'));
       await t.pumpAndSettle();
-      await t.ensureVisible(find.text('More features'));
-      await t.tap(find.text('More features'));
+      await t.ensureVisible(find.text('Settings'));
+      await t.tap(find.text('Settings'));
       await t.pumpAndSettle();
-      await choose('跟随系统 / System default');
+      await choose('System default');
       expect(find.text('通用'), findsOneWidget);
       t.platformDispatcher.localesTestValue = const [Locale('en')];
       await t.pumpAndSettle();

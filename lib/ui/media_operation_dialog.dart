@@ -405,6 +405,11 @@ class _MediaOperationDialogState extends State<MediaOperationDialog> {
                                   Text(widget.target!.directory),
                                 Text(
                                   context.selectionSummary(widget.photos),
+                                  style: Theme.of(context).textTheme.titleSmall
+                                      ?.copyWith(
+                                        fontFeatures:
+                                            PhotoTreeStyle.tabularFigures,
+                                      ),
                                   textAlign: TextAlign.center,
                                 ),
                                 const SizedBox(height: 16),
@@ -413,7 +418,14 @@ class _MediaOperationDialogState extends State<MediaOperationDialog> {
                                     color: colors.onSurface.withValues(
                                       alpha: .06,
                                     ),
-                                    borderRadius: BorderRadius.circular(14),
+                                    borderRadius:
+                                        PhotoTreeStyle.selectionRadius,
+                                    border: Border.all(
+                                      width: .5,
+                                      color: colors.onSurface.withValues(
+                                        alpha: .1,
+                                      ),
+                                    ),
                                   ),
                                   child: Padding(
                                     padding: const EdgeInsets.all(12),

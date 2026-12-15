@@ -66,7 +66,7 @@ void main() {
       await t.tap(find.byKey(ValueKey('target-$child')));
       await t.pumpAndSettle();
       expect(enabled(t), isTrue);
-      expect(find.text('当前目标：根目录 / 旅行 / 山间'), findsOneWidget);
+      expect(find.text('目标：顶层 / 旅行 / 山间'), findsOneWidget);
       expect(h.os.writes, before);
       await t.tap(find.byKey(ValueKey('expand-target-$parent')));
       await t.pumpAndSettle();
@@ -172,6 +172,11 @@ void main() {
           expect(rect.top, greaterThanOrEqualTo(0));
           expect(rect.bottom, lessThanOrEqualTo(size.height));
         }
+        expect(
+          t.getRect(find.byKey(const ValueKey('use-target-folder'))).left -
+              t.getRect(find.byType(TextButton).last).right,
+          greaterThanOrEqualTo(10),
+        );
         expect(
           t.getSize(find.byKey(const ValueKey('use-target-folder'))).height,
           greaterThanOrEqualTo(48),

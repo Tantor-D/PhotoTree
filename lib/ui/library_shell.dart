@@ -236,11 +236,30 @@ class _LibraryShellState extends State<LibraryShell> {
     );
   }
 
+  Widget _capsuleIcon(IconData icon, double size) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      width: 34,
+      height: 34,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: colors.onSurface.withValues(
+          alpha: colors.brightness == Brightness.dark ? .10 : .055,
+        ),
+      ),
+      child: Icon(icon, size: size),
+    );
+  }
+
   Widget _moreButton(VoidCallback openAppearance) => PopupMenuButton<String>(
     tooltip: context.tr('更多'),
-    icon: const Icon(Icons.more_horiz),
+    position: PopupMenuPosition.under,
+    offset: const Offset(0, 6),
+    padding: EdgeInsets.zero,
+    icon: _capsuleIcon(Icons.more_horiz_rounded, 20),
     constraints: BoxConstraints.tightFor(
-      width: (MediaQuery.sizeOf(context).width - 32).clamp(0, 232),
+      width: (MediaQuery.sizeOf(context).width - 24).clamp(0.0, 244.0),
     ),
     onOpened: () => setState(() => _menuOpen = true),
     onCanceled: () => setState(() => _menuOpen = false),
@@ -254,6 +273,7 @@ class _LibraryShellState extends State<LibraryShell> {
       } else if (value == 'appearance') {
         openAppearance();
       } else if (value == 'refresh') {
+        widget.organization.refreshDirectories();
         widget.browser.refresh(
           request: widget.browser.phase == BrowsePhase.denied,
         );
@@ -263,7 +283,7 @@ class _LibraryShellState extends State<LibraryShell> {
         Navigator.of(context).push<void>(
           MaterialPageRoute(
             builder: (context) => Scaffold(
-              appBar: photoTreePageBar(context, title: context.tr('更多')),
+              appBar: photoTreePageBar(context, title: context.tr('设置')),
               body: _buildBrowse(context),
             ),
           ),
@@ -272,16 +292,17 @@ class _LibraryShellState extends State<LibraryShell> {
     },
     itemBuilder: (_) => [
       _DensityMenuEntry(density: _density),
-      const PopupMenuDivider(),
+      menuHairlineDivider,
+      _menuAction('refresh', context.tr('刷新'), Icons.refresh_rounded),
       _menuAction(
         'appearance',
         context.tr('侧栏外观'),
         Icons.view_sidebar_outlined,
       ),
-      _menuAction('refresh', context.tr('刷新'), Icons.refresh_rounded),
-      if (widget.physical != null)
+      _menuAction('more', context.tr('设置'), Icons.settings_outlined),
+      if (widget.physical case final physical?
+          when physical.busy || physical.blocked)
         _menuAction('records', context.tr('操作记录'), Icons.history_rounded),
-      _menuAction('more', context.tr('更多功能'), Icons.more_horiz),
     ],
   );
 
@@ -291,24 +312,27 @@ class _LibraryShellState extends State<LibraryShell> {
     IconData icon,
   ) => PopupMenuItem(
     value: value,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          Icon(icon, size: 20),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              label,
-              style: const TextStyle(
-                fontSize: 15,
-                height: 21 / 15,
-                fontWeight: FontWeight.w400,
-              ),
-            ),
+    height: 48,
+    padding: const EdgeInsets.symmetric(horizontal: 14),
+    child: Row(
+      children: [
+        SizedBox.square(
+          dimension: 20,
+          child: Icon(
+            icon,
+            size: 19,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
-        ],
-      ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            label,
+            style: Theme.of(context).textTheme.bodyMedium!
+                .copyWith(height: 20 / 15),
+          ),
+        ),
+      ],
     ),
   );
 
@@ -328,10 +352,15 @@ class _LibraryShellState extends State<LibraryShell> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.photo_library_outlined, size: 48),
+          const MediaStatusBadge(),
           const SizedBox(height: 16),
-          Text(context.domainText(message), textAlign: TextAlign.center),
-          TextButton(
+          Text(
+            context.domainText(message),
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
             onPressed: () {
               widget.organization.refreshDirectories();
               widget.browser.refresh();
@@ -370,36 +399,32 @@ class _LibraryShellState extends State<LibraryShell> {
           children: [
             CreationBlockNotice(organization: widget.organization),
             if (widget.organization.phase != OrganizationPhase.ready)
-              MaterialBanner(
+              LibraryNotice(
                 content: Text(
                   widget.organization.phase == OrganizationPhase.loading
                       ? context.tr('正在加载组织数据，媒体浏览仍可使用')
                       : context.tr('组织数据加载失败，原有分类未清除'),
                 ),
-                actions: [
-                  TextButton(
-                    onPressed:
-                        widget.organization.phase == OrganizationPhase.loading
-                        ? null
-                        : widget.organization.load,
-                    child: Text(context.tr('重试加载')),
-                  ),
-                ],
+                action: TextButton(
+                  onPressed:
+                      widget.organization.phase == OrganizationPhase.loading
+                      ? null
+                      : widget.organization.load,
+                  child: Text(context.tr('重试加载')),
+                ),
               ),
             if (widget.physical != null)
               AnimatedBuilder(
                 animation: widget.physical!,
                 builder: (context, _) =>
                     widget.physical!.busy || widget.physical!.blocked
-                    ? ListTile(
-                        dense: true,
-                        leading: const Icon(Icons.info_outline),
-                        title: Text(
+                    ? LibraryNotice(
+                        content: Text(
                           widget.physical!.busy
                               ? context.tr('正在处理真实操作')
                               : context.tr('真实操作待核对'),
                         ),
-                        trailing: TextButton(
+                        action: TextButton(
                           onPressed: _openRecords,
                           child: Text(context.tr('操作记录')),
                         ),
@@ -407,18 +432,16 @@ class _LibraryShellState extends State<LibraryShell> {
                     : const SizedBox.shrink(),
               ),
             if (widget.restore?.blocked == true)
-              MaterialBanner(
+              LibraryNotice(
                 content: Text(context.tr('私有数据恢复未完成，分类、收藏编辑和导出已暂停。媒体浏览仍可使用。')),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute<void>(
-                        builder: (_) => RestorePage(restore: widget.restore!),
-                      ),
+                action: TextButton(
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => RestorePage(restore: widget.restore!),
                     ),
-                    child: Text(context.tr('查看并重试恢复')),
                   ),
-                ],
+                  child: Text(context.tr('查看并重试恢复')),
+                ),
               ),
             Expanded(
               child: AlbumFoldersPage(
@@ -438,32 +461,41 @@ class _LibraryShellState extends State<LibraryShell> {
                 opacityStatus: _opacityFeedback,
                 retryOpacity: _retryOpacity,
                 contentBuilder:
-                    (context, toggle, openAppearance, panelVisible) =>
-                        PhotoGrid(
-                          key: ValueKey(scopeKey),
-                          browser: widget.browser,
-                          favorites: widget.favorites,
-                          physical: widget.physical,
-                          albumKey: _scope.albumKey,
-                          view: _scope.view,
-                          position: _positions.putIfAbsent(
-                            scopeKey,
-                            GridPosition.new,
-                          ),
-                          density: _density,
-                          onDensityChanged: (value) =>
-                              setState(() => _density = value),
-                          scopeTitle: title,
-                          emptyContent: _albumEmptyContent(album),
-                          glassEnabled: !panelVisible && !_menuOpen,
-                          navigationButton: IconButton(
-                            key: const ValueKey('album-panel-toggle'),
-                            tooltip: context.tr('相册侧栏'),
-                            onPressed: toggle,
-                            icon: const Icon(Icons.menu),
-                          ),
-                          menuButton: _moreButton(openAppearance),
-                        ),
+                    (
+                      context,
+                      toggle,
+                      openAppearance,
+                      panelVisible,
+                      panelUpdate,
+                      panelEnd,
+                    ) => PhotoGrid(
+                      key: ValueKey(scopeKey),
+                      browser: widget.browser,
+                      favorites: widget.favorites,
+                      physical: widget.physical,
+                      albumKey: _scope.albumKey,
+                      view: _scope.view,
+                      position: _positions.putIfAbsent(
+                        scopeKey,
+                        GridPosition.new,
+                      ),
+                      density: _density,
+                      onDensityChanged: (value) =>
+                          setState(() => _density = value),
+                      scopeTitle: title,
+                      emptyContent: _albumEmptyContent(album),
+                      onPanelDragUpdate: panelUpdate,
+                      onPanelDragEnd: panelEnd,
+                      glassEnabled: !panelVisible && !_menuOpen,
+                      navigationButton: IconButton(
+                        key: const ValueKey('album-panel-toggle'),
+                        tooltip: context.tr('相册侧栏'),
+                        onPressed: toggle,
+                        padding: EdgeInsets.zero,
+                        icon: _capsuleIcon(Icons.view_sidebar_outlined, 21),
+                      ),
+                      menuButton: _moreButton(openAppearance),
+                    ),
               ),
             ),
           ],
@@ -481,29 +513,23 @@ class _LibraryShellState extends State<LibraryShell> {
           title: context.tr('通用'),
           children: const [LanguageSetting()],
         ),
-        if (widget.physical != null)
-          _BrowseSection(
-            title: context.tr('真实操作'),
-            children: [
-              _BrowseEntry(
-                title: context.tr('操作记录'),
-                icon: Icons.receipt_long_outlined,
-                onTap: _openRecords,
-              ),
-            ],
-          ),
         if (widget.favorites case final favorites?)
-          _BrowseSection(
-            title: context.tr('收藏设置'),
-            children: [
-              ListenableBuilder(
-                listenable: Listenable.merge([
-                  favorites,
-                  favorites.browser,
-                  favorites.guard,
-                ]),
-                builder: (context, _) => SwitchListTile(
-                  title: Text(context.tr('与系统相册互通图片收藏')),
+          ListenableBuilder(
+            listenable: Listenable.merge([
+              favorites,
+              favorites.browser,
+              favorites.guard,
+            ]),
+            builder: (context, _) => _BrowseSection(
+              title: context.tr('收藏设置'),
+              children: [
+                SwitchListTile(
+                  secondary: const SettingsIcon(Icons.favorite_border_rounded),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
+                  title: Text(context.tr('同步系统图片收藏')),
                   value: favorites.systemMode,
                   subtitle: Text(
                     !favorites.syncAvailable
@@ -513,7 +539,7 @@ class _LibraryShellState extends State<LibraryShell> {
                         ? context.tr('请先在图库授予图片访问权限')
                         : favorites.syncFailed
                         ? context.tr('未能核对收藏，请刷新后重试')
-                        : context.tr('手机相册使用系统收藏标记时，两边的更改会同步'),
+                        : context.tr('与系统相册双向同步图片收藏标记'),
                   ),
                   onChanged: favorites.canSwitch
                       ? (value) async {
@@ -554,41 +580,45 @@ class _LibraryShellState extends State<LibraryShell> {
                         }
                       : null,
                 ),
-              ),
-              ListenableBuilder(
-                listenable: favorites,
-                builder: (context, _) => favorites.systemMode
-                    ? _BrowseEntry(
-                        title: context.tr('迁移已有图片收藏'),
-                        icon: Icons.favorite_outline,
-                        onTap: () => Navigator.of(context).push<void>(
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                FavoriteMigrationPage(favorites: favorites),
-                          ),
-                        ),
-                      )
-                    : const SizedBox.shrink(),
-              ),
-            ],
+                if (favorites.systemMode)
+                  _BrowseEntry(
+                    title: context.tr('迁移已有图片收藏'),
+                    icon: Icons.favorite_outline,
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            FavoriteMigrationPage(favorites: favorites),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
-        if (widget.backup != null && widget.restore != null)
+        if (widget.physical != null ||
+            (widget.backup != null && widget.restore != null))
           _BrowseSection(
-            title: context.tr('应用数据'),
+            title: context.tr('数据与记录'),
             children: [
-              _BrowseEntry(
-                title: context.tr('备份与恢复'),
-                subtitle: context.tr('导出、恢复、处理待关联记录与回滚'),
-                icon: Icons.settings_backup_restore,
-                onTap: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute<void>(
-                    builder: (_) => BackupHomePage(
-                      backup: widget.backup!,
-                      restore: widget.restore!,
+              if (widget.backup != null && widget.restore != null)
+                _BrowseEntry(
+                  title: context.tr('备份与恢复'),
+                  subtitle: context.tr('导出、恢复、处理待关联记录与回滚'),
+                  icon: Icons.settings_backup_restore,
+                  onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => BackupHomePage(
+                        backup: widget.backup!,
+                        restore: widget.restore!,
+                      ),
                     ),
                   ),
                 ),
-              ),
+              if (widget.physical != null)
+                _BrowseEntry(
+                  title: context.tr('操作记录'),
+                  icon: Icons.receipt_long_outlined,
+                  onTap: _openRecords,
+                ),
             ],
           ),
         if (kDebugMode)
@@ -635,13 +665,18 @@ class _BrowseSection extends StatelessWidget {
               ),
             ),
           ),
-          GlassSurface(
-            highOpacity: true,
+          Card(
+            margin: EdgeInsets.zero,
             child: Column(
               children: [
                 for (var index = 0; index < children.length; index++) ...[
                   if (index > 0)
-                    const Divider(height: 1, indent: 64, endIndent: 16),
+                    const Divider(
+                      height: .5,
+                      thickness: .5,
+                      indent: 60,
+                      endIndent: 0,
+                    ),
                   children[index],
                 ],
               ],
@@ -653,11 +688,62 @@ class _BrowseSection extends StatelessWidget {
   }
 }
 
+class GridDensityGlyph extends StatelessWidget {
+  const GridDensityGlyph({
+    super.key,
+    required this.density,
+    required this.color,
+  });
+  final GridDensity density;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    key: ValueKey('density-glyph-${density.name}'),
+    dimension: 18,
+    child: CustomPaint(painter: _DensityPainter(density, color)),
+  );
+}
+
+class _DensityPainter extends CustomPainter {
+  const _DensityPainter(this.density, this.color);
+  final GridDensity density;
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final (n, gap, radius) = switch (density) {
+      GridDensity.comfortable => (2, 2.0, 1.8),
+      GridDensity.compact => (3, 1.5, 1.1),
+      GridDensity.dense => (4, 1.45, .75),
+    };
+    final inset = density == GridDensity.dense ? 1.1 : 1.5;
+    final cell = (size.shortestSide - 2 * inset - (n - 1) * gap) / n;
+    final paint = Paint()..color = color;
+    for (var row = 0; row < n; row++) {
+      for (var col = 0; col < n; col++) {
+        final rect = Rect.fromLTWH(
+          inset + col * (cell + gap),
+          inset + row * (cell + gap),
+          cell,
+          cell,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, Radius.circular(radius)),
+          paint,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DensityPainter oldDelegate) =>
+      density != oldDelegate.density || color != oldDelegate.color;
+}
+
 class _DensityMenuEntry extends PopupMenuEntry<String> {
   const _DensityMenuEntry({required this.density});
   final GridDensity density;
   @override
-  double get height => 84;
+  double get height => 92;
   @override
   bool represents(String? value) => false;
   @override
@@ -670,10 +756,11 @@ class _DensityMenuEntryState extends State<_DensityMenuEntry> {
     final colors = Theme.of(context).colorScheme;
     // Popup routes use intrinsic sizing; derive this from the same screen
     // constraint as the parent instead of adding a LayoutBuilder here.
+    final dark = colors.brightness == Brightness.dark;
     final vertical =
-        context.usesEnglish ||
         MediaQuery.sizeOf(context).width < 340 ||
-        MediaQuery.textScalerOf(context).scale(13) > 18;
+        MediaQuery.textScalerOf(context).scale(12) >
+            (context.usesEnglish ? 14.0 : 16.5);
     Widget option(GridDensity density) {
       final selected = density == widget.density;
       final label = switch (density) {
@@ -682,110 +769,86 @@ class _DensityMenuEntryState extends State<_DensityMenuEntry> {
         GridDensity.dense => context.tr('密集'),
       };
       final color = selected ? colors.primary : colors.onSurfaceVariant;
-      final columns = density.index + 3;
-      final glyph = SizedBox(
-        width: 22,
-        height: 16,
-        child: Column(
-          children: [
-            for (var row = 0; row < columns - 1; row++) ...[
-              if (row > 0) const SizedBox(height: 2),
-              Expanded(
-                child: Row(
-                  children: [
-                    for (var col = 0; col < columns; col++) ...[
-                      if (col > 0) const SizedBox(width: 2),
-                      Expanded(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: color,
-                            borderRadius: BorderRadius.circular(1),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ],
-        ),
-      );
+      final glyph = GridDensityGlyph(density: density, color: color);
       final text = Text(
         label,
+        maxLines: vertical ? null : 1,
+        overflow: vertical ? null : TextOverflow.ellipsis,
         style: TextStyle(
-          fontSize: 13,
-          height: 18 / 13,
-          fontWeight: FontWeight.w500,
-          color: selected ? colors.primary : colors.onSurface,
+          fontSize: 12,
+          height: 16 / 12,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          letterSpacing: -.1,
+          color: selected ? colors.onSurface : colors.onSurfaceVariant,
         ),
       );
+      final radius = BorderRadius.circular(9.5);
       return Semantics(
         label: context.tr('{0}网格', [label]),
         selected: selected,
         button: true,
-        child: Material(
-          color: selected ? colors.primaryContainer : colors.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(
-              color: selected
-                  ? colors.primary.withValues(alpha: .4)
-                  : colors.onSurface.withValues(alpha: .10),
-            ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: selected
+                ? (dark
+                      ? PhotoTreeStyle.darkSegmentedThumb
+                      : PhotoTreeStyle.lightSegmentedThumb)
+                : Colors.transparent,
+            borderRadius: radius,
+            border: selected
+                ? Border.all(
+                    width: .5,
+                    color: dark
+                        ? const Color(0x22FFFFFF)
+                        : const Color(0x0F000000),
+                  )
+                : null,
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: dark
+                          ? const Color(0x3D000000)
+                          : const Color(0x14000000),
+                      blurRadius: 5,
+                      offset: const Offset(0, 1.5),
+                    ),
+                  ]
+                : null,
           ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: ValueKey('density-${density.name}'),
-            onTap: () => Navigator.pop(context, density.name),
-            child: ExcludeSemantics(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: vertical ? 6 : 4,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: ValueKey('density-${density.name}'),
+              borderRadius: radius,
+              onTap: () => Navigator.pop(context, density.name),
+              child: ExcludeSemantics(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: vertical ? 48 : 52),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 6,
+                    ),
+                    child: vertical
+                        ? Row(
+                            children: [
+                              glyph,
+                              const SizedBox(width: 10),
+                              Expanded(child: text),
+                              if (selected)
+                                Icon(
+                                  Icons.check_rounded,
+                                  size: 16,
+                                  color: color,
+                                ),
+                            ],
+                          )
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [glyph, const SizedBox(height: 5), text],
+                          ),
                   ),
-                  child: vertical
-                      ? Row(
-                          children: [
-                            glyph,
-                            const SizedBox(width: 12),
-                            Expanded(child: text),
-                            SizedBox(
-                              width: 16,
-                              child: selected
-                                  ? Icon(
-                                      Icons.check_rounded,
-                                      size: 16,
-                                      color: color,
-                                    )
-                                  : null,
-                            ),
-                          ],
-                        )
-                      : Column(
-                          mainAxisSize: MainAxisSize.min,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            glyph,
-                            const SizedBox(height: 2),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                text,
-                                if (selected) ...[
-                                  const SizedBox(width: 2),
-                                  Icon(
-                                    Icons.check_rounded,
-                                    size: 12,
-                                    color: color,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ],
-                        ),
                 ),
               ),
             ),
@@ -795,42 +858,51 @@ class _DensityMenuEntryState extends State<_DensityMenuEntry> {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
-            padding: const EdgeInsets.only(left: 2, bottom: 4),
+            padding: const EdgeInsets.fromLTRB(2, 0, 2, 6),
             child: Text(
               context.tr('网格密度'),
               style: TextStyle(
                 fontSize: 12,
-                height: 17 / 12,
+                height: 16 / 12,
+                fontWeight: FontWeight.w500,
                 color: colors.onSurfaceVariant,
               ),
             ),
           ),
-          if (vertical)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final density in GridDensity.values) ...[
-                  if (density.index > 0) const SizedBox(height: 8),
-                  option(density),
-                ],
-              ],
-            )
-          else
-            Row(
-              children: [
-                for (final density in GridDensity.values) ...[
-                  if (density.index > 0) const SizedBox(width: 4),
-                  Expanded(child: option(density)),
-                ],
-              ],
+          Container(
+            decoration: BoxDecoration(
+              color: dark
+                  ? PhotoTreeStyle.darkSegmentedTrack
+                  : PhotoTreeStyle.lightSegmentedTrack,
+              borderRadius: PhotoTreeStyle.selectionRadius,
             ),
+            padding: const EdgeInsets.all(3),
+            child: vertical
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final density in GridDensity.values) ...[
+                        if (density.index > 0) const SizedBox(height: 3),
+                        option(density),
+                      ],
+                    ],
+                  )
+                : Row(
+                    children: [
+                      for (final density in GridDensity.values) ...[
+                        if (density.index > 0) const SizedBox(width: 2),
+                        Expanded(child: option(density)),
+                      ],
+                    ],
+                  ),
+          ),
         ],
       ),
     );
@@ -854,10 +926,10 @@ class _BrowseEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+      leading: SettingsIcon(icon),
+      title: Text(title),
       subtitle: subtitle == null ? null : Text(subtitle!),
-      trailing: const Icon(Icons.chevron_right_rounded, size: 22),
+      trailing: PhotoTreeStyle.disclosureChevron(Theme.of(context).colorScheme),
       onTap: onTap,
     );
   }

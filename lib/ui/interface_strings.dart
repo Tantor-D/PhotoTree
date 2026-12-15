@@ -3,6 +3,8 @@ import '../media/media_source.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart';
 
+export '../media/media_source.dart' show formatCount;
+
 class InterfaceLocale {
   const InterfaceLocale(this.languageCode);
   final String languageCode;
@@ -25,29 +27,34 @@ extension InterfaceText on BuildContext {
       Localizations.of<InterfaceLocale>(this, InterfaceLocale)?.languageCode ==
       'en';
 
-  String albumName(Album album) =>
-      album.directory.split('/').any((part) => part.isNotEmpty)
-      ? album.name
-      : tr('共享存储根目录');
+  String albumName(Album album) => albumNameOfDirectory(album.directory);
+  String albumNameOfDirectory(String directory) =>
+      directory.split('/').where((part) => part.isNotEmpty).lastOrNull ??
+      tr('共享存储根目录');
 
-  String selectionSummary(Iterable<Photo> photos) {
-    var images = 0, videos = 0;
-    for (final photo in photos) {
-      photo.kind == MediaKind.image ? images++ : videos++;
-    }
-    return tr('图片 {0}、视频 {1}', [images, videos]);
+  String mediaCountText(int count, {bool limited = false}) {
+    final number = formatCount(count);
+    final base = usesEnglish
+        ? (count == 1 ? '1 item' : '$number items')
+        : '$number 项';
+    return limited ? '$base · ${tr("部分访问")}' : base;
   }
 
+  String selectionSummary(Iterable<Photo> photos, {bool mixedOnly = false}) =>
+      mediaSelectionSummary(photos, mixedOnly: mixedOnly, english: usesEnglish);
+
   String accessDescription(MediaPermissions permissions) {
-    String label(PhotoAccess access) => tr(switch (access) {
-      PhotoAccess.full => '全量',
-      PhotoAccess.limited => '所选项',
-      PhotoAccess.denied => '未授权',
-    });
-    return tr('图片：{0} · 视频：{1}', [
-      label(permissions.images),
-      label(permissions.videos),
-    ]);
+    if (!usesEnglish) return permissions.description;
+    if (permissions.images == PhotoAccess.limited &&
+        permissions.videos == PhotoAccess.limited) {
+      return 'Selected media only';
+    }
+    String label(PhotoAccess access) => switch (access) {
+      PhotoAccess.full => 'Full',
+      PhotoAccess.limited => 'Selected',
+      PhotoAccess.denied => 'Off',
+    };
+    return 'Photos (${label(permissions.images)}) · Videos (${label(permissions.videos)})';
   }
 
   // Existing domain messages and platform reasons are localized at display time.
@@ -79,7 +86,7 @@ extension InterfaceText on BuildContext {
 }
 
 const _english = <String, String>{
-  '根目录': 'Root',
+  '顶层': 'Top level',
   '选择创建位置': 'Choose creation location',
   '取消': 'Cancel',
   '新建相册文件夹': 'New album folder',
@@ -100,7 +107,7 @@ const _english = <String, String>{
   '确认解散': 'Dissolve folder',
   '相册或分类已变化，请重新操作': 'The album or grouping has changed. Try again.',
   '落点已变化，请重新拖动': 'The drop location changed. Drag again.',
-  '移到根目录': 'Move to root',
+  '移到顶层': 'Move to top level',
   '移入此处': 'Move here',
   '管理 {0}': 'Manage {0}',
   '关闭': 'Close',
@@ -136,15 +143,11 @@ const _english = <String, String>{
   '刷新重试': 'Refresh and retry',
   '重试保存': 'Retry save',
   '相册': 'Albums',
-  '新建相册或相册文件夹': 'New album or album folder',
   '处理未完成的相册创建': 'Resolve unfinished album creation',
-  '重新核对空相册': 'Recheck empty albums',
   '媒体类型': 'Media Type',
   '图片': 'Images',
   '视频': 'Videos',
-  '新建位置：{0}': 'Create in {0}',
   '新建': 'Create',
-  '相册管理': 'Manage albums',
   '整理说明': 'Organizing albums',
   '收起相册管理': 'Collapse album management',
   '正在加载相册分类…': 'Loading album groups…',
@@ -162,23 +165,21 @@ const _english = <String, String>{
   '保存': 'Save',
   '文件夹名称': 'Folder name',
   '1–64 个字符，仅应用内使用': '1–64 characters, used only in PhotoTree',
-  '原位置已失效，已改为根目录': 'The original location is unavailable. Using root.',
+  '原位置已失效，已改为顶层': 'Original location unavailable. Using top level.',
   '创建位置': 'Creation location',
   '更改位置': 'Change location',
   '相册文件夹': 'Album folder',
-  '应用内分类': 'PhotoTree grouping',
-  '真实目录': 'Physical directory',
+  '仅在应用内归类相册': 'Organize albums in PhotoTree',
+  '在手机存储新建目录': 'Create folder on device',
   '此相册暂不可作为移动目标': 'This album cannot currently receive media',
   '选择目标相册': 'Choose destination album',
   '相册文件夹仅用于导航，请选择一个相册': 'Open folders to browse, then select an album.',
   '媒体或组织正在更新，请等待核对': 'Media or groups are updating. Wait for verification.',
   '暂无可选择的真实相册': 'No available physical albums',
-  '当前目标：尚未选择': 'No destination selected',
+  '尚未选择目标': 'No destination selected',
   '原目标已不可用，请重新选择': 'The previous destination is unavailable. Choose another.',
-  '当前目标：{0}': 'Destination: {0}',
   '使用此相册': 'Use this album',
   '备份与恢复': 'Backup and restore',
-  '保护你的整理成果': 'Back up your organization',
   '保存相册分类与 PhotoTree 收藏。原始图片和视频需要另行备份。': 'Save album groups and PhotoTree favorites. Back up original images and videos separately.',
   '私有数据恢复受阻；记录已保留。': 'Private data recovery is blocked. Records are kept.',
   '查看并重试恢复': 'Review and retry recovery',
@@ -189,7 +190,7 @@ const _english = <String, String>{
       'Choose a file and review it before replacing current app data',
   '处理待关联记录': 'Resolve pending links',
   '暂无待处理记录': 'No pending records',
-  '{0} 个相册 · {1} 条收藏待关联': 'Pending links · Albums: {0} · Favorites: {1}',
+  '{0} 个相册 · {1} 条收藏待关联': '{0} albums · {1} favorites pending',
   '回滚私有数据': 'Roll back private data',
   '查看最近一次私有恢复或关联操作前的副本': 'Review the copy from before the latest private restore or linking operation',
   '暂无副本；成功恢复或关联后可用':
@@ -210,7 +211,6 @@ const _english = <String, String>{
       'Preparation stopped. No backup was saved. App data is unchanged.',
   '媒体列表正在刷新，请稍后重试导出。': 'Media is refreshing. Try exporting again later.',
   '导出失败，不能将此次输出当作有效备份。分类、收藏和媒体未改变；保存位置可能留下不完整文件，请重试。': 'Export failed. The output is not a valid backup and may be incomplete. Groups, favorites and media are unchanged. Try again.',
-  '保存你的整理成果': 'Save your organization',
   '{0} 个': '{0}',
   '相册记录': 'Album records',
   '正在核对或暂不可用': 'Checking or temporarily unavailable',
@@ -235,7 +235,7 @@ const _english = <String, String>{
   '搜索记录': 'Search records',
   '没有符合条件的记录': 'No matching records',
   '上一页': 'Previous page',
-  '{0} / {1} · 共 {2} 条': '{0} / {1} · Records: {2}',
+  '{0} / {1} · 共 {2} 条': '{0} / {1} · {2} items',
   '下一页': 'Next page',
   '授权已保存，正在重新核对目录': 'Access saved. Rechecking directory.',
   '已取消授权，未更改媒体': 'Authorization canceled. Media unchanged.',
@@ -315,7 +315,12 @@ const _english = <String, String>{
   '侧栏外观': 'Sidebar appearance',
   '刷新': 'Refresh',
   '操作记录': 'Operation history',
-  '更多功能': 'More features',
+  '设置': 'Settings',
+  '语言': 'Language',
+  '跟随系统': 'System default',
+  '部分访问': 'Limited',
+  '正在更新 · {0}': 'Updating · {0}',
+  '正在加载 · {0}': 'Loading · {0}',
   '所选相册暂不可访问，未切换到其他同名相册': 'Selected album unavailable. No other album with the same name was opened.',
   '已核对真实空目录 · 0 项': 'Verified empty directory · 0 items',
   '目录状态待核对': 'Directory status unverified',
@@ -327,25 +332,23 @@ const _english = <String, String>{
   '真实操作待核对': 'File operation needs verification',
   '私有数据恢复未完成，分类、收藏编辑和导出已暂停。媒体浏览仍可使用。': 'Private recovery incomplete. Group and favorite edits and export are paused. You can still browse media.',
   '相册侧栏': 'Album sidebar',
-  '真实操作': 'File operations',
-  '收藏设置': 'Favorite settings',
-  '与系统相册互通图片收藏': 'Sync image favorites with system gallery',
+  '收藏设置': 'Favorites',
+  '同步系统图片收藏': 'Sync photo favorites',
   '此设备无法使用系统收藏': 'System favorites unavailable on this device',
   '请先在图库授予图片访问权限': 'Grant image access in the library first',
   '未能核对收藏，请刷新后重试': 'Favorites could not be verified. Refresh and retry.',
-  '手机相册使用系统收藏标记时，两边的更改会同步':
-      'Changes sync both ways when your gallery uses system favorite flags',
+  '与系统相册双向同步图片收藏标记': 'Two-way sync with your device gallery',
   '开启图片收藏互通？': 'Enable image favorite sync?',
   '之后收藏或取消图片时，PhotoTree 会同步更新系统收藏。手机自带相册是否显示这些更改取决于它是否使用系统收藏标记。已有应用内收藏可另行选择迁移。': 'Adding or removing an image favorite in PhotoTree will also update system favorites. Your gallery shows these changes if it uses system favorite flags. Existing in-app favorites can be migrated separately.',
   '开启': 'Enable',
   '设置未更改，请刷新后重试': 'Setting unchanged. Refresh and retry.',
   '迁移已有图片收藏': 'Migrate existing image favorites',
-  '应用数据': 'App data',
+  '数据与记录': 'Data & History',
   '导出、恢复、处理待关联记录与回滚': 'Export, restore, resolve pending links or roll back',
   '开发验证': 'Developer checks',
   '动效验证': 'Motion demo',
   '独立示例 · 不读取媒体': 'Standalone demo · No media access',
-  '舒适': 'Comfortable',
+  '舒适': 'Roomy',
   '紧凑': 'Compact',
   '密集': 'Dense',
   '{0}网格': '{0} grid',
@@ -401,17 +404,15 @@ const _english = <String, String>{
   '顺序草稿已过期，请取消并重新调整': 'Order changed. Cancel and reorder again.',
   '{0}年{1}月{2}日': '{1}/{2}/{0}',
   '正在核对媒体权限': 'Checking media permissions',
-  '更新中 · 上次 {0} 项': 'Updating · Previous count: {0}',
-  '读取中 · 已加载 {0} 项': 'Reading · Loaded: {0}',
   '尚未授权媒体访问': 'Media access not granted',
   '媒体读取失败': 'Could not read media',
   '目录状态': 'Directory status',
-  '{0} 项 · 访问范围受限': 'Items: {0} · Limited access',
-  '{0} 项': 'Items: {0}',
-  '已选 {0} 项': 'Selected: {0}',
+  '{0} 项': '{0} items',
+  '已选 {0} 项': '{0} selected',
   '退出选择': 'Exit selection',
   '全选当前列表': 'Select all in this list',
   '全选': 'Select all',
+  '选择': 'Select',
   '选择媒体': 'Select media',
   '已选择': 'Selected',
   '未选择': 'Not selected',
@@ -445,7 +446,7 @@ const _english = <String, String>{
   '仅用于读取图片、视频和相册；此授权本身不修改文件。': 'Grants read access to images, videos and albums. Granting access does not change files.',
   '访问媒体': 'Access media',
   '打开设置': 'Open settings',
-  '返回根目录': 'Back to root',
+  '返回顶层': 'Back to top level',
   '视频封面不可用，重试': 'Video thumbnail unavailable. Retry.',
   '图片不可用，重试': 'Image unavailable. Retry.',
   '照片': 'Photo',
@@ -483,6 +484,8 @@ const _english = <String, String>{
   '打开系统选择器并授权': 'Open system picker and authorize',
   '真实相册已建立': 'Physical album created',
   '原相册文件夹已不存在': 'Original album folder no longer exists',
+  '选择相册归属的真实父目录，然后输入相册名称。':
+      'Choose the parent directory, then enter the album name.',
   '新建相册': 'New album',
   '应用内归属：{0}': 'PhotoTree folder: {0}',
   '真实父目录：{0}': 'Physical parent directory: {0}',
@@ -637,7 +640,7 @@ const _english = <String, String>{
   '尚未匹配': 'Unmatched',
   '核对收藏': 'Review favorites',
   '仅恢复到 PhotoTree。未匹配记录会完整保留，可以现在选择媒体，也可以稍后处理。': 'Restores to PhotoTree only. Unmatched records are kept in full. Choose media now or link later.',
-  '{0} · {1} 条': '{0} · Records: {1}',
+  '{0} · {1} 条': '{0} ({1})',
   '名称未知': 'Unknown name',
   '搜索收藏名称': 'Search favorite names',
   '原文件名称未知': 'Original filename unknown',
@@ -795,13 +798,8 @@ const _english = <String, String>{
   '相册包含不可安全处理的内容': 'Album contains content that cannot be safely processed',
   '未开始处理媒体': 'Media processing has not started',
   '本次处理已结束，请核对逐项结果': 'Processing ended. Check each result.',
-  '全量': 'Full access',
-  '所选项': 'Selected items',
-  '未授权': 'Denied',
-  '图片：{0} · 视频：{1}': 'Images: {0} · Videos: {1}',
   '共享存储根目录': 'Shared storage root',
   '日期未知': 'Unknown date',
-  '图片 {0}、视频 {1}': 'Images: {0}, Videos: {1}',
   '相册名称不能以点开头或包含路径分隔符':
       'Album names cannot start with a dot or contain a path separator',
   '名称必须为单行文本，不能包含控制字符': 'Name must be a single line without control characters',

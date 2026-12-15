@@ -15,6 +15,32 @@ import 'backup_restore_test.dart' show Harness;
 import 'backup_export_test.dart' show Output;
 
 void main() {
+  testWidgets(
+    'embedded backup details have no nested card at double text scale',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(
+        const MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(2)),
+            child: Scaffold(
+              body: Card(
+                child: BackupSummary([
+                  ('相册位置', 'Pictures/Long/Directory/'),
+                  ('收藏', '12'),
+                ], embedded: true),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(Card), findsOneWidget);
+      expect(find.text('Pictures/Long/Directory/'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
   for (final size in [
     const Size(320, 640),
     const Size(360, 640),

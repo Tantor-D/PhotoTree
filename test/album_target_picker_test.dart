@@ -123,12 +123,12 @@ void main() {
     expect(find.byKey(ValueKey('target-album-$key')), findsOneWidget);
     expect(find.text('Pictures/Trips/Same/'), findsNWidgets(2));
     expect(find.text('DCIM/Same/'), findsOneWidget);
-    expect(find.text('根目录 / 旅行 / Same'), findsOneWidget);
+    expect(find.text('顶层 / 旅行 / Same'), findsOneWidget);
     await t.tap(
       find.byKey(ValueKey('target-album-${h.media.items.last.albumKey}')),
     );
     await t.pumpAndSettle();
-    expect(find.text('根目录 / Same'), findsOneWidget);
+    expect(find.text('顶层 / Same'), findsOneWidget);
     expect(find.text('DCIM/Same/'), findsNWidgets(2));
     expect(h.access.writes, 0);
     expect(h.ops.preview, isNull);
@@ -176,7 +176,7 @@ void main() {
       await t.pumpAndSettle();
       expect(h.ops.preview, isNull);
       expect(h.access.writes, 0);
-      expect(find.text('根目录 / 旅行 / A'), findsOneWidget);
+      expect(find.text('目标：A'), findsOneWidget);
       await t.tap(find.byKey(const ValueKey('use-target-album')));
       await t.pumpAndSettle();
       final old = h.ops.preview;
@@ -221,12 +221,12 @@ void main() {
     );
     expect(h.access.writes, 0);
   });
-  for (final width in [320.0, 360.0, 412.0, 800.0]) {
+  for (final width in [320.0, 360.0, 412.0, 640.0, 800.0]) {
     testWidgets('target panel fits width $width at text scale two', (t) async {
       final h = Harness();
       await h.init();
       addTearDown(h.dispose);
-      t.view.physicalSize = Size(width, width == 800 ? 320 : 700);
+      t.view.physicalSize = Size(width, width >= 640 ? 320 : 640);
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
@@ -247,6 +247,11 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
+      expect(
+        t.getRect(find.byKey(const ValueKey('use-target-album'))).left -
+            t.getRect(find.byType(TextButton).last).right,
+        greaterThanOrEqualTo(10),
+      );
       expect(
         t.getSize(find.byKey(const ValueKey('use-target-album'))).height,
         greaterThanOrEqualTo(48),

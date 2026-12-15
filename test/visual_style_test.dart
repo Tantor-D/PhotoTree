@@ -48,17 +48,19 @@ void main() {
       final theme = photoTreeTheme(brightness);
       final colors = theme.colorScheme;
       for (final backdrop in [Colors.black, Colors.white]) {
-        final actual = Color.alphaBlend(
-          colors.surface.withValues(alpha: .94),
-          backdrop,
-        );
-        expect(contrast(colors.onSurface, actual), greaterThanOrEqualTo(4.5));
-        expect(
-          contrast(colors.onSurfaceVariant, actual),
-          greaterThanOrEqualTo(4.5),
-        );
-        expect(contrast(colors.primary, actual), greaterThanOrEqualTo(3));
-        expect(contrast(colors.error, actual), greaterThanOrEqualTo(4.5));
+        for (final alpha in [.94, brightness == Brightness.dark ? .84 : .86]) {
+          final actual = Color.alphaBlend(
+            colors.surface.withValues(alpha: alpha),
+            backdrop,
+          );
+          expect(contrast(colors.onSurface, actual), greaterThanOrEqualTo(4.5));
+          expect(
+            contrast(colors.onSurfaceVariant, actual),
+            greaterThanOrEqualTo(4.5),
+          );
+          expect(contrast(colors.primary, actual), greaterThanOrEqualTo(4.5));
+          expect(contrast(colors.error, actual), greaterThanOrEqualTo(4.5));
+        }
         final popup = Color.alphaBlend(theme.popupMenuTheme.color!, backdrop);
         expect(contrast(colors.onSurface, popup), greaterThanOrEqualTo(4.5));
         expect(contrast(colors.error, popup), greaterThanOrEqualTo(4.5));
@@ -70,6 +72,66 @@ void main() {
     }
   });
 
+  test('enabled switch tracks contrast with the card and thumb', () {
+    for (final brightness in Brightness.values) {
+      final theme = photoTreeTheme(brightness);
+      final control = theme.switchTheme;
+      for (final states in [
+        <WidgetState>{},
+        {WidgetState.selected},
+      ]) {
+        final track = control.trackColor!.resolve(states)!;
+        final thumb = control.thumbColor!.resolve(states)!;
+        expect(
+          contrast(track, theme.colorScheme.surface),
+          greaterThanOrEqualTo(3),
+        );
+        expect(contrast(thumb, track), greaterThanOrEqualTo(3));
+      }
+    }
+  });
+
+  test('disclosure arrows stay visible on cards', () {
+    for (final brightness in Brightness.values) {
+      final colors = photoTreeTheme(brightness).colorScheme;
+      final arrow = PhotoTreeStyle.disclosureChevron(colors).color!;
+      expect(
+        contrast(Color.alphaBlend(arrow, colors.surface), colors.surface),
+        greaterThanOrEqualTo(3),
+      );
+    }
+  });
+
+  test('density track and raised thumb maintain AA contrast', () {
+    for (final brightness in Brightness.values) {
+      final colors = photoTreeTheme(brightness).colorScheme;
+      final dark = brightness == Brightness.dark;
+      final track = dark
+          ? PhotoTreeStyle.darkSegmentedTrack
+          : PhotoTreeStyle.lightSegmentedTrack;
+      final thumb = dark
+          ? PhotoTreeStyle.darkSegmentedThumb
+          : PhotoTreeStyle.lightSegmentedThumb;
+      expect(
+        contrast(
+          Color.alphaBlend(
+            colors.primary.withValues(alpha: .85),
+            colors.primaryContainer,
+          ),
+          colors.primaryContainer,
+        ),
+        greaterThanOrEqualTo(3),
+      );
+      expect(thumb.computeLuminance(), greaterThan(track.computeLuminance()));
+      expect(
+        contrast(track, colors.onSurfaceVariant),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(contrast(thumb, colors.onSurface), greaterThanOrEqualTo(4.5));
+      expect(contrast(thumb, colors.primary), greaterThanOrEqualTo(4.5));
+    }
+  });
+
   test('sidebar auxiliary text passes at the lowest approved opacity', () {
     for (final brightness in Brightness.values) {
       final dark = brightness == Brightness.dark;
@@ -78,13 +140,27 @@ void main() {
           : PhotoTreeStyle.lightSurface;
       final text = dark ? PhotoTreeStyle.darkText : PhotoTreeStyle.lightText;
       for (final backdrop in [Colors.black, Colors.white]) {
+        final secondary = dark
+            ? PhotoTreeStyle.sidebarDarkSecondary
+            : PhotoTreeStyle.sidebarLightSecondary;
+        final background = Color.alphaBlend(
+          surface.withValues(alpha: .7),
+          backdrop,
+        );
+        final menu = Color.alphaBlend(
+          secondary.withValues(alpha: dark ? .78 : .72),
+          background,
+        );
+        expect(contrast(menu, background), greaterThanOrEqualTo(3.2));
+        expect(contrast(secondary, background), greaterThanOrEqualTo(4.5));
         expect(
           contrast(
-            text,
-            Color.alphaBlend(surface.withValues(alpha: .7), backdrop),
+            dark ? PhotoTreeStyle.darkSecondary : PhotoTreeStyle.lightSecondary,
+            background,
           ),
-          greaterThanOrEqualTo(4.5),
+          greaterThanOrEqualTo(3),
         );
+        expect(contrast(text, background), greaterThanOrEqualTo(4.5));
       }
     }
   });
@@ -134,6 +210,32 @@ void main() {
       );
     },
   );
+
+  testWidgets('toolbar fill compensates for suspended blur in both themes', (
+    tester,
+  ) async {
+    for (final brightness in Brightness.values) {
+      for (final enabled in [true, false]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: photoTreeTheme(brightness),
+            home: Center(
+              child: GlassSurface(enabled: enabled, child: const Text('媒体')),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final filter = tester.widget<BackdropFilter>(
+          find.byType(BackdropFilter),
+        );
+        final fill = filter.child! as DecoratedBox;
+        final color = (fill.decoration as BoxDecoration).color!;
+        final frosted = brightness == Brightness.dark ? .84 : .86;
+        expect(color.a, closeTo(enabled ? frosted : .94, .001));
+        expect(filter.enabled, enabled);
+      }
+    }
+  });
 
   testWidgets('glass clips to its bounds and keeps child state when disabled', (
     tester,

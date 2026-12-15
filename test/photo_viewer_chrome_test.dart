@@ -81,6 +81,10 @@ void main() {
         expect(toolbar, findsOneWidget);
         expect(find.text('1 / 1'), findsOneWidget);
         expect(
+          tester.getCenter(find.text('1 / 1')).dx,
+          tester.getCenter(toolbar).dx,
+        );
+        expect(
           Theme.of(tester.element(find.text('1 / 1'))).brightness,
           Brightness.dark,
         );
@@ -96,10 +100,43 @@ void main() {
         expect(viewerStyle.systemNavigationBarIconBrightness, Brightness.light);
         expect(viewerStyle.statusBarBrightness, Brightness.dark);
         expect(viewerStyle.systemNavigationBarColor, Colors.black);
+        final fade = find
+            .ancestor(of: toolbar, matching: find.byType(Opacity))
+            .first;
+        final top = tester.getTopLeft(toolbar).dy;
+        await tester.tapAt(const Offset(160, 280));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        final alpha = tester.widget<Opacity>(fade).opacity;
+        if (initiallyReduced) {
+          expect(alpha, 0);
+        } else {
+          expect(alpha, inExclusiveRange(0, 1));
+          expect(tester.getTopLeft(toolbar).dy, lessThan(top));
+        }
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(tester.widget<Opacity>(fade).opacity, 0);
+        expect(find.byTooltip('媒体操作').hitTestable(), findsNothing);
+        await tester.tapAt(const Offset(160, 350));
+        await tester.pumpAndSettle();
+        expect(tester.widget<Opacity>(fade).opacity, 1);
         await tester.tap(find.byTooltip('媒体操作'));
         await tester.pumpAndSettle();
         expect(tester.widget<GlassSurface>(toolbar).enabled, false);
         expect(find.text('删除媒体'), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.text('移动媒体')).dx,
+          tester.getTopLeft(find.text('删除媒体')).dx,
+        );
+        expect(
+          tester.getSize(find.byIcon(Icons.drive_file_move_outlined)),
+          const Size.square(19),
+        );
+        expect(
+          tester.getSize(find.byIcon(Icons.delete_outline_rounded)),
+          const Size.square(19),
+        );
+        expect(tester.takeException(), isNull);
         await tester.tapAt(const Offset(20, 500));
         await tester.pumpAndSettle();
         expect(tester.widget<GlassSurface>(toolbar).enabled, true);

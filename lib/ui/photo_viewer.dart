@@ -15,6 +15,7 @@ import '../media/media_source.dart';
 import '../media/viewer_session.dart';
 import '../media/android_video_player.dart';
 import 'viewer_motion.dart';
+import 'motion.dart';
 import 'visual_style.dart';
 import 'video_playback.dart';
 
@@ -346,10 +347,7 @@ class _PhotoViewerState extends State<PhotoViewer>
                   session.current?.kind == MediaKind.video)) {
             _openingPending = false;
             _layingOut = true;
-            motion.animate(
-              motion.base,
-              duration: const Duration(milliseconds: 260),
-            );
+            motion.animate(motion.base);
             _layingOut = false;
           }
           return Stack(
@@ -389,7 +387,9 @@ class _PhotoViewerState extends State<PhotoViewer>
                                 session.image(session.neighbor(direction)!),
                                 _neighborRect(
                                   session.neighbor(direction)!,
-                                  motion.page + direction * size.width,
+                                  motion.page +
+                                      direction *
+                                          (size.width + ViewerMotion.pageGap),
                                 ),
                               ),
                           if (!_openingPending)
@@ -405,11 +405,11 @@ class _PhotoViewerState extends State<PhotoViewer>
                   ),
                 ),
               ),
-              if (_toolbar && motion.background > .95)
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: _chrome(
                   child: SafeArea(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
@@ -426,32 +426,44 @@ class _PhotoViewerState extends State<PhotoViewer>
                             padding: const EdgeInsets.all(4),
                             child: Row(
                               children: [
-                                IconButton(
-                                  tooltip: context.tr('返回媒体网格'),
-                                  onPressed: _close,
-                                  icon: const Icon(Icons.arrow_back),
-                                ),
-                                Expanded(
-                                  child: Text(
-                                    '${session.order.indexOf(session.currentKey) + 1} / ${session.order.length}',
-                                    textAlign: TextAlign.center,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: PhotoTreeStyle.darkText,
-                                      fontSize: 12,
-                                      height: 17 / 12,
+                                PhotoTreePressable(
+                                  child: IconButton(
+                                    tooltip: context.tr('返回媒体网格'),
+                                    onPressed: _close,
+                                    icon: const Icon(
+                                      Icons.arrow_back_ios_new_rounded,
+                                      size: 20,
                                     ),
                                   ),
                                 ),
-                                _favoriteButton(),
+                                if (widget.onPhysicalAction != null)
+                                  const SizedBox(width: 48),
+                                Expanded(
+                                  child: Center(
+                                    child: Text(
+                                      '${session.order.indexOf(session.currentKey) + 1} / ${session.order.length}',
+                                      textAlign: TextAlign.center,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: PhotoTreeStyle.darkText,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        fontFeatures:
+                                            PhotoTreeStyle.tabularFigures,
+                                        height: 17 / 13,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                PhotoTreePressable(child: _favoriteButton()),
                                 if (widget.onPhysicalAction != null)
                                   PopupMenuButton<PhysicalKind>(
                                     tooltip: context.tr('媒体操作'),
                                     enabled:
                                         session.verified &&
                                         session.current != null,
-                                    icon: const Icon(Icons.more_horiz),
+                                    icon: const Icon(Icons.more_horiz_rounded),
                                     onOpened: () {
                                       _cancelResume();
                                       setState(() => _menuOpen = true);
@@ -477,7 +489,25 @@ class _PhotoViewerState extends State<PhotoViewer>
                                     itemBuilder: (context) => [
                                       PopupMenuItem(
                                         value: PhysicalKind.move,
-                                        child: Text(context.tr('移动媒体')),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(
+                                              Icons.drive_file_move_outlined,
+                                              size: 19,
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Flexible(
+                                              child: Text(context.tr('移动媒体')),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const PopupMenuDivider(
+                                        height: .5,
+                                        thickness: .5,
+                                        indent: 43,
+                                        endIndent: 12,
                                       ),
                                       PopupMenuItem(
                                         value: PhysicalKind.delete,
@@ -485,18 +515,21 @@ class _PhotoViewerState extends State<PhotoViewer>
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             Icon(
-                                              Icons.delete_outline,
+                                              Icons.delete_outline_rounded,
+                                              size: 19,
                                               color: Theme.of(context)
                                                   .colorScheme
                                                   .error,
                                             ),
-                                            const SizedBox(width: 8),
-                                            Text(
-                                              context.tr('删除媒体'),
-                                              style: TextStyle(
-                                                color: Theme.of(context)
-                                                    .colorScheme
-                                                    .error,
+                                            const SizedBox(width: 12),
+                                            Flexible(
+                                              child: Text(
+                                                context.tr('删除媒体'),
+                                                style: TextStyle(
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .error,
+                                                ),
                                               ),
                                             ),
                                           ],
@@ -512,6 +545,7 @@ class _PhotoViewerState extends State<PhotoViewer>
                     ),
                   ),
                 ),
+              ),
               if (session.current?.kind == MediaKind.video &&
                   session.verified &&
                   !_operating)
@@ -543,6 +577,41 @@ class _PhotoViewerState extends State<PhotoViewer>
       ),
     ),
   );
+  // Follow direct manipulation frame by frame. Only taps need a timed fade.
+  Widget _chrome({
+    required Widget child,
+    bool bottom = false,
+    bool keepVisible = false,
+  }) {
+    final visible = _toolbar || keepVisible;
+    final reveal = ((motion.background - .7) / .3).clamp(0.0, 1.0);
+    return IgnorePointer(
+      ignoring: !visible || reveal < .5,
+      child: TweenAnimationBuilder<double>(
+        duration: _reduceAnimations
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        tween: Tween(end: visible ? 1.0 : 0.0),
+        builder: (_, value, child) {
+          final opacity =
+              reveal * (_reduceAnimations ? (visible ? 1.0 : 0.0) : value);
+          return Opacity(
+            opacity: opacity,
+            child: Transform.translate(
+              offset: Offset(
+                0,
+                _reduceAnimations ? 0 : (bottom ? 10 : -10) * (1 - opacity),
+              ),
+              child: child,
+            ),
+          );
+        },
+        child: child,
+      ),
+    );
+  }
+
   Rect _neighborRect(String key, double offset) {
     final image = session.image(key);
     final photo = widget.browser.photos.where((p) => p.key == key).firstOrNull;
@@ -583,84 +652,138 @@ class _PhotoViewerState extends State<PhotoViewer>
       left: 16,
       right: 16,
       bottom: 16,
-      child: SafeArea(
-        child: Theme(
-          data: _viewerTheme,
-          child: GlassSurface(
-            dark: true,
-            highOpacity: true,
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (playback.error != null)
-                    Text(context.domainText(playback.error!)),
-                  if (playback.loading) const LinearProgressIndicator(),
-                  Row(
-                    children: [
-                      IconButton(
-                        tooltip: c?.value.isPlaying == true
-                            ? context.tr('暂停视频')
-                            : context.tr('播放视频'),
-                        onPressed: playback.ready ? playback.toggle : null,
-                        icon: Icon(
-                          c?.value.isPlaying == true
-                              ? Icons.pause
-                              : Icons.play_arrow,
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          '${mediaDuration(position.toInt())} / ${context.tr(mediaDuration(duration > 0 ? duration : null))}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: playback.muted
-                            ? context.tr('开启声音')
-                            : context.tr('静音'),
-                        onPressed: playback.ready ? playback.toggleMute : null,
-                        icon: Icon(
-                          playback.muted ? Icons.volume_off : Icons.volume_up,
-                        ),
-                      ),
-                      if (playback.error != null)
+      child: _chrome(
+        bottom: true,
+        keepVisible: playback.error != null || c?.value.isPlaying != true,
+        child: SafeArea(
+          child: Theme(
+            data: _viewerTheme,
+            child: GlassSurface(
+              dark: true,
+              enabled: !_menuOpen,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (playback.error != null)
+                      Text(context.domainText(playback.error!)),
+                    Row(
+                      children: [
                         IconButton(
-                          tooltip: context.tr('重试视频'),
-                          icon: const Icon(Icons.refresh),
-                          onPressed: () async {
-                            await playback.stop();
-                            if (mounted) _syncPlayback();
-                          },
+                          constraints: const BoxConstraints.tightFor(
+                            width: 48,
+                            height: 48,
+                          ),
+                          tooltip: c?.value.isPlaying == true
+                              ? context.tr('暂停视频')
+                              : context.tr('播放视频'),
+                          onPressed: playback.ready ? playback.toggle : null,
+                          icon: playback.loading
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : Icon(
+                                  c?.value.isPlaying == true
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                ),
                         ),
-                    ],
-                  ),
-                  Slider(
-                    value: position.clamp(
-                      0,
-                      duration > 0 ? duration.toDouble() : 1,
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(
+                              text: mediaDuration(position.toInt()),
+                              style: const TextStyle(
+                                color: PhotoTreeStyle.darkText,
+                              ),
+                              children: [
+                                TextSpan(
+                                  text:
+                                      ' / ${context.tr(mediaDuration(duration > 0 ? duration : null))}',
+                                  style: const TextStyle(
+                                    color: PhotoTreeStyle.darkSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontFeatures: PhotoTreeStyle.tabularFigures,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        IconButton(
+                          constraints: const BoxConstraints.tightFor(
+                            width: 48,
+                            height: 48,
+                          ),
+                          tooltip: playback.muted
+                              ? context.tr('开启声音')
+                              : context.tr('静音'),
+                          onPressed: playback.ready
+                              ? playback.toggleMute
+                              : null,
+                          icon: Icon(
+                            playback.muted ? Icons.volume_off : Icons.volume_up,
+                          ),
+                        ),
+                        if (playback.error != null)
+                          IconButton(
+                            tooltip: context.tr('重试视频'),
+                            icon: const Icon(Icons.refresh),
+                            onPressed: () async {
+                              await playback.stop();
+                              if (mounted) _syncPlayback();
+                            },
+                          ),
+                      ],
                     ),
-                    max: duration > 0 ? duration.toDouble() : 1,
-                    onChangeStart: playback.ready
-                        ? (_) {
-                            playback.beginSeek();
-                          }
-                        : null,
-                    onChanged: playback.ready && duration > 0
-                        ? (v) => setState(() => _seekPosition = v)
-                        : null,
-                    onChangeEnd: playback.ready
-                        ? (v) async {
-                            await playback.seek(
-                              Duration(milliseconds: v.round()),
-                            );
-                            if (mounted) setState(() => _seekPosition = null);
-                          }
-                        : null,
-                  ),
-                ],
+                    SliderTheme(
+                      data: _viewerTheme.sliderTheme.copyWith(
+                        trackHeight: 3.5,
+                        overlayShape: const RoundSliderOverlayShape(
+                          overlayRadius: 14,
+                        ),
+                        thumbShape: const RoundSliderThumbShape(
+                          enabledThumbRadius: 6.5,
+                        ),
+                        activeTrackColor: Colors.white,
+                        thumbColor: Colors.white,
+                        inactiveTrackColor: Colors.white24,
+                      ),
+                      child: Slider(
+                        value: position.clamp(
+                          0,
+                          duration > 0 ? duration.toDouble() : 1,
+                        ),
+                        max: duration > 0 ? duration.toDouble() : 1,
+                        onChangeStart: playback.ready
+                            ? (_) {
+                                playback.beginSeek();
+                              }
+                            : null,
+                        onChanged: playback.ready && duration > 0
+                            ? (v) => setState(() => _seekPosition = v)
+                            : null,
+                        onChangeEnd: playback.ready
+                            ? (v) async {
+                                await playback.seek(
+                                  Duration(milliseconds: v.round()),
+                                );
+                                if (mounted) {
+                                  setState(() => _seekPosition = null);
+                                }
+                              }
+                            : null,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -737,15 +860,25 @@ class _PhotoViewerState extends State<PhotoViewer>
               height: 20,
               child: CircularProgressIndicator(),
             )
-          : Icon(
-              !known
-                  ? Icons.help_outline
-                  : saved
-                  ? Icons.favorite
-                  : Icons.favorite_border,
-              color: saved
-                  ? PhotoTreeStyle.darkAccent
-                  : PhotoTreeStyle.darkText,
+          : TweenAnimationBuilder<double>(
+              key: ValueKey(saved),
+              tween: Tween(begin: _reduceAnimations ? 1.0 : .86, end: 1.0),
+              curve: Curves.easeOutBack,
+              duration: _reduceAnimations
+                  ? Duration.zero
+                  : const Duration(milliseconds: 240),
+              builder: (_, value, child) =>
+                  Transform.scale(scale: value, child: child),
+              child: Icon(
+                !known
+                    ? Icons.help_outline
+                    : saved
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
+                color: saved
+                    ? const Color(0xFFFF375F)
+                    : PhotoTreeStyle.darkText,
+              ),
             ),
     );
   }
@@ -755,7 +888,10 @@ class _PhotoViewerState extends State<PhotoViewer>
         rect: rect,
         child: Opacity(
           opacity: motion.imageOpacity,
-          child: ClipRect(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(
+              motion.cornerRadius > .05 ? motion.cornerRadius : 0,
+            ),
             child:
                 isCurrent &&
                     session.current?.kind == MediaKind.video &&

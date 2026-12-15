@@ -252,17 +252,31 @@ class _PhysicalOperationsPageState extends State<PhysicalOperationsPage> {
                       b.items.map((i) => i.snapshot.photo),
                     ),
                   ]),
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontFeatures: PhotoTreeStyle.tabularFigures),
           ),
           if (b.targetDirectory != null)
             Text(context.tr('目标：{0}', [b.targetDirectory])),
-          for (final item in b.items)
+          for (final item in b.items) ...[
+            const Divider(height: .5, thickness: .5),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(item.snapshot.displayName),
+              title: Text(
+                item.snapshot.displayName,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              subtitleTextStyle: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
               subtitle: Text(
                 '${item.snapshot.photo.directory}\n${item.outcome == PhysicalOutcome.confirmed && !item.privateCommitted ? context.tr('媒体已处理，应用内记录待补齐') : physicalOutcomeText(context, item.outcome, item.state)}${item.after == null ? '' : context.tr('\n实际文件名：{0}\n{1}', [item.after!.displayName, item.after!.photo.directory])}',
               ),
             ),
+          ],
           if (b.album != null)
             Text(
               context.tr('相册目录：{0}', [

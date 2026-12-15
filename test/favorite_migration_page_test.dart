@@ -155,7 +155,10 @@ void main() {
         );
         expect(checkbox.onChanged != null, verified);
         if (verified) {
-          await tester.tap(find.text('照片 1'));
+          expect(find.textContaining('#1'), findsNothing);
+          expect(find.text('Test · 日期未知'), findsNWidgets(2));
+          expect(tester.widget<Divider>(find.byType(Divider).first).indent, 72);
+          await tester.tap(find.byKey(ValueKey(ids.first)));
           await tester.pump();
           await tester.tap(find.text('将所选 1 项添加到系统收藏'));
           await tester.pumpAndSettle();

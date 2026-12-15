@@ -28,7 +28,11 @@ void main() {
     expect(viewPhotos(photos, LibraryView.all, null, now), same(photos));
     expect(viewPhotos(photos, LibraryView.images, null, now), [image]);
     expect(viewPhotos(photos, LibraryView.videos, null, now), [video, unknown]);
-    expect(mediaSelectionSummary(photos), '图片 1、视频 2');
+    expect(mediaSelectionSummary(photos), '1 张图片 · 2 个视频');
+    expect(mediaSelectionSummary([]), isEmpty);
+    expect(mediaSelectionSummary([image]), '1 张图片');
+    expect(mediaSelectionSummary([video], english: true), '1 video');
+    expect(mediaSelectionSummary(photos, english: true), '1 photo · 2 videos');
     expect(albumsOf(photos).last.photos.single, unknown);
   });
 
@@ -70,7 +74,7 @@ void main() {
       await t.tap(find.byTooltip('全选当前列表'));
       await t.pumpAndSettle();
       expect(find.text('已选 3 项'), findsOneWidget);
-      expect(find.text('图片 1、视频 2'), findsOneWidget);
+      expect(find.text('1 张图片 · 2 个视频'), findsOneWidget);
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
     },

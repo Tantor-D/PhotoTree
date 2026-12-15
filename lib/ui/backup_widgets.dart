@@ -1,54 +1,78 @@
 import 'interface_strings.dart';
+import 'visual_style.dart';
 
 import 'package:flutter/material.dart';
 
 /// Shared presentation for backup summaries, results and bounded record lists.
 class BackupSummary extends StatelessWidget {
-  const BackupSummary(this.rows, {super.key});
+  const BackupSummary(this.rows, {super.key, this.embedded = false});
+  final bool embedded;
   final List<(String, String)> rows;
   @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (label, value) in rows)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  final large =
-                      MediaQuery.textScalerOf(context).scale(16) > 20 ||
-                      box.maxWidth < 280;
-                  final title = Text(
-                    label,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  );
-                  final detail = Text(
-                    value,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  );
-                  return large
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [title, const SizedBox(height: 4), detail],
-                        )
-                      : Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(child: title),
-                            const SizedBox(width: 16),
-                            Flexible(child: detail),
-                          ],
-                        );
-                },
-              ),
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (index, (label, value)) in rows.indexed) ...[
+          if (!embedded && index > 0)
+            const Divider(height: .5, thickness: .5, indent: 16),
+          Padding(
+            padding: embedded
+                ? const EdgeInsets.symmetric(vertical: 4)
+                : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final large =
+                    MediaQuery.textScalerOf(context).scale(16) > 20 ||
+                    box.maxWidth < 280;
+                final title = Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: embedded ? 13 : 15,
+                    fontWeight: FontWeight.w400,
+                    color: embedded
+                        ? colors.onSurfaceVariant
+                        : colors.onSurface,
+                  ),
+                );
+                final detail = Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: embedded ? 13 : 15,
+                    fontWeight: FontWeight.w500,
+                    color: embedded
+                        ? colors.onSurface
+                        : colors.onSurfaceVariant,
+                    fontFeatures: PhotoTreeStyle.tabularFigures,
+                  ),
+                );
+                return large
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [title, const SizedBox(height: 4), detail],
+                      )
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: title),
+                          const SizedBox(width: 16),
+                          Flexible(child: detail),
+                        ],
+                      );
+              },
             ),
+          ),
         ],
-      ),
-    ),
-  );
+      ],
+    );
+    return embedded
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: content,
+          )
+        : Card(child: content);
+  }
 }
 
 class BackupNotice extends StatelessWidget {
@@ -56,26 +80,51 @@ class BackupNotice extends StatelessWidget {
   final String message;
   final bool warning;
   @override
-  Widget build(BuildContext context) => Semantics(
-    liveRegion: true,
-    child: Container(
-      margin: const EdgeInsets.symmetric(vertical: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border(
-          left: BorderSide(
-            width: 3,
-            color: warning
-                ? Theme.of(context).colorScheme.error
-                : Theme.of(context).colorScheme.primary,
-          ),
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          color: warning
+              ? colors.error.withValues(alpha: dark ? .14 : .08)
+              : colors.onSurface.withValues(alpha: dark ? .07 : .045),
+          border: warning
+              ? Border.all(
+                  width: .5,
+                  color: colors.error.withValues(alpha: .22),
+                )
+              : null,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              warning
+                  ? Icons.error_outline_rounded
+                  : Icons.info_outline_rounded,
+              size: 20,
+              color: warning ? colors.error : colors.primary,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                context.domainText(message),
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 18 / 13,
+                  color: warning ? colors.onSurface : colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
-      child: Text(context.domainText(message)),
-    ),
-  );
+    );
+  }
 }
 
 class BackupRecords<T> extends StatefulWidget {

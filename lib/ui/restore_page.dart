@@ -184,17 +184,16 @@ class _RestorePageState extends State<RestorePage> {
         insetPadding: const EdgeInsets.all(12),
         constraints: const BoxConstraints(minWidth: 280, maxWidth: 400),
         titleTextStyle: Theme.of(context).textTheme.titleLarge,
-        title: Text(
-          context.tr('关联目录：{0}', [album.name ?? album.directory ?? album.id]),
-        ),
+        title: Text(context.tr('关联目录：{0}', [_albumName(album)])),
         children: [
-          _details(context.tr('原相册位置'), [
-            (context.tr('名称'), _albumName(album)),
-            (
-              context.tr('原目录'),
-              album.sourceKey ?? album.directory ?? context.tr('未知'),
-            ),
-          ]),
+          // Keep the dialog's intrinsic sizing outside the summary LayoutBuilder.
+          SizedBox(
+            width: 400,
+            child: _details(context.tr('原相册位置'), [
+              (context.tr('名称'), _albumName(album)),
+              (context.tr('原目录'), _originalLocation(album)),
+            ]),
+          ),
           SimpleDialogOption(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             onPressed: () => Navigator.pop(context, ''),
@@ -210,11 +209,11 @@ class _RestorePageState extends State<RestorePage> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: BackupRecords<Album>(
               items: albums,
-              label: (a) => '${context.albumName(a)} ${a.key}',
+              label: (a) => '${context.albumName(a)} ${a.directory}',
               searchLabel: context.tr('搜索目标相册或路径'),
               builder: (a) => ListTile(
                 title: Text(context.albumName(a)),
-                subtitle: Text(a.key),
+                subtitle: Text(a.directory),
                 minVerticalPadding: 16,
                 onTap: () => Navigator.pop(context, a.key),
               ),
@@ -505,14 +504,36 @@ class _RestorePageState extends State<RestorePage> {
   }
 
   Widget _details(String title, List<(String, String)> rows) => ExpansionTile(
+    shape: const Border(),
+    collapsedShape: const Border(),
     key: PageStorageKey('$title:${rows.map((r) => r.$2).join("|")}'),
     title: Text(title),
-    children: [BackupSummary(rows)],
+    children: [BackupSummary(rows, embedded: true)],
   );
+  String _displayLocation(String? key) {
+    if (key == null || key.isEmpty) return context.tr('未知');
+    if (key.startsWith(pendingAlbumPrefix) ||
+        key.startsWith('@pending-album-')) {
+      return context.tr('待关联');
+    }
+    final separator = key.indexOf(':');
+    if (separator < 0 || key.substring(0, separator).contains('/')) return key;
+    final album = r.organization.restoreAlbums
+        .where((a) => a.key == key)
+        .firstOrNull;
+    final path = album?.directory ?? key.substring(separator + 1);
+    return path.isEmpty ? context.tr('未知') : path;
+  }
+
+  String _originalLocation(BackupAlbum a) => _displayLocation(
+    a.directory ?? a.sourceKey ?? (a.id.contains(':') ? a.id : null),
+  );
+
   String _albumName(BackupAlbum a) =>
       a.name ??
-      a.directory?.split('/').where((v) => v.isNotEmpty).lastOrNull ??
+      _originalLocation(a).split('/').where((v) => v.isNotEmpty).lastOrNull ??
       context.tr('未命名相册');
+
   String _targetName(String? key) {
     if (key == null) return context.tr('暂不关联');
     final album = r.organization.restoreAlbums
@@ -559,7 +580,7 @@ class _RestorePageState extends State<RestorePage> {
         BackupRecords<BackupAlbum>(
           key: ValueKey(_albumFilter),
           items: items,
-          label: (a) => '${_albumName(a)} ${a.sourceKey}',
+          label: (a) => '${_albumName(a)} ${_originalLocation(a)}',
           searchLabel: context.tr('搜索相册名称或路径'),
           builder: (a) => Card(
             child: Column(
@@ -569,22 +590,24 @@ class _RestorePageState extends State<RestorePage> {
                   subtitle: Text(
                     '${_confirmed.contains(a.id) ? context.tr('已确认') : context.tr('待确认')} · ${_targetName(_mappings[a.id])}',
                   ),
-                  leading: Icon(
+                  leading: SettingsIcon(
                     _confirmed.contains(a.id)
                         ? Icons.check_circle_outline
                         : Icons.folder_outlined,
                   ),
                   minVerticalPadding: 16,
+                  trailing: PhotoTreeStyle.disclosureChevron(
+                    Theme.of(context).colorScheme,
+                  ),
                   onTap: _busy ? null : () => _mapping(a),
                 ),
                 _details(context.tr('查看位置'), [
-                  (
-                    context.tr('原目录'),
-                    a.sourceKey ?? a.directory ?? context.tr('未知'),
-                  ),
+                  (context.tr('原目录'), _originalLocation(a)),
                   (
                     context.tr('当前目标'),
-                    _mappings[a.id] ?? context.tr('暂不关联；记录仍保留'),
+                    _mappings[a.id] == null
+                        ? context.tr('暂不关联；记录仍保留')
+                        : _displayLocation(_mappings[a.id]),
                   ),
                 ]),
               ],
@@ -668,8 +691,8 @@ class _RestorePageState extends State<RestorePage> {
                         context.tr('原目录'),
                         doc.albums
                                 .where((a) => a.id == f.albumId)
-                                .firstOrNull
-                                ?.directory ??
+                                .map(_originalLocation)
+                                .firstOrNull ??
                             context.tr('未知'),
                       ),
                       (
@@ -752,18 +775,19 @@ class _RestorePageState extends State<RestorePage> {
                 context.tr('文件夹：{0} · 上级：{1}', [
                   f.name,
                   p.target.organization.folders[f.parent]?.name ??
-                      context.tr('根目录'),
+                      context.tr('顶层'),
                 ]),
-              for (final d in p.target.organization.descriptors.values)
+              for (final MapEntry(key: id, value: d)
+                  in p.target.organization.descriptors.entries)
                 context.tr('相册：{0} · {1} · {2}', [
-                  d.name ?? d.directory,
+                  d.name ?? _displayLocation(d.directory ?? d.sourceKey ?? id),
                   d.pending ? context.tr('待关联') : context.tr('已关联'),
-                  d.directory,
+                  _displayLocation(d.directory ?? d.sourceKey ?? id),
                 ]),
               for (final e in p.target.organization.folderOrders.entries)
                 context.tr('文件夹顺序：{0} → {1}', [
                   e.key == rootFolder
-                      ? context.tr('根目录')
+                      ? context.tr('顶层')
                       : p.target.organization.folders[e.key]?.name ?? e.key,
                   e.value
                       .map(
@@ -774,13 +798,16 @@ class _RestorePageState extends State<RestorePage> {
               for (final e in p.target.organization.albumOrders.entries)
                 context.tr('相册顺序：{0} → {1}', [
                   e.key == rootFolder
-                      ? context.tr('根目录')
+                      ? context.tr('顶层')
                       : p.target.organization.folders[e.key]?.name ?? e.key,
                   e.value
-                      .map(
-                        (id) =>
-                            p.target.organization.descriptors[id]?.name ?? id,
-                      )
+                      .map((id) {
+                        final d = p.target.organization.descriptors[id];
+                        return d?.name ??
+                            _displayLocation(
+                              d?.directory ?? d?.sourceKey ?? id,
+                            );
+                      })
                       .join(context.usesEnglish ? ', ' : '、'),
                 ]),
             ],

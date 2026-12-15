@@ -6,22 +6,46 @@ import 'package:flutter/services.dart';
 /// The few shared visual values used by PhotoTree's navigation and overlays.
 /// Photo content and application state do not belong to this component.
 abstract final class PhotoTreeStyle {
-  static const lightBackground = Color(0xFFF5F5F7);
-  static const darkBackground = Color(0xFF111113);
+  static Icon disclosureChevron(ColorScheme colors) => Icon(
+    Icons.chevron_right_rounded,
+    size: 20,
+    color: colors.onSurfaceVariant.withValues(
+      alpha: colors.brightness == Brightness.dark ? .55 : .62,
+    ),
+  );
+
+  static const lightBackground = Color(0xFFF2F2F7);
+  static const darkBackground = Color(0xFF000000);
   static const lightSurface = Color(0xFFFFFFFF);
-  static const darkSurface = Color(0xFF242426);
-  static const lightText = Color(0xFF1C1C1E);
+  static const darkSurface = Color(0xFF1E1E20);
+  static const lightText = Color(0xFF1D1D1F);
   static const darkText = Color(0xFFF5F5F7);
-  static const lightSecondary = Color(0xFF505055);
-  static const darkSecondary = Color(0xFFC2C2C7);
-  static const lightAccent = Color(0xFF0064D2);
-  static const darkAccent = Color(0xFF78B5FF);
-  static const lightDanger = Color(0xFFBC2433);
-  static const darkDanger = Color(0xFFFF9AA3);
+  static const lightSecondary = Color(0xFF515156);
+  static const darkSecondary = Color(0xFFC7C7CC);
+  static const lightAccent = Color(0xFF005BB8);
+  static const darkAccent = Color(0xFF6EB4FF);
+  static const lightDanger = Color(0xFFB31924);
+  static const darkDanger = Color(0xFFFF959F);
+  static const tabularFigures = [ui.FontFeature.tabularFigures()];
+  static const sidebarLightSecondary = Color(0xFF333338);
+  static const sidebarDarkSecondary = Color(0xFFE4E4EA);
+  static const lightSegmentedTrack = Color(0xFFEEEEF2);
+  static const darkSegmentedTrack = Color(0xFF141416);
+  static const lightSegmentedThumb = Color(0xFFFFFFFF);
+  static const darkSegmentedThumb = Color(0xFF2E2E33);
   static const toolbarRadius = BorderRadius.all(Radius.circular(20));
-  static const panelRadius = BorderRadius.all(Radius.circular(24));
+  static const cardRadius = BorderRadius.all(Radius.circular(16));
+  static const menuRadius = BorderRadius.all(Radius.circular(18));
+  static const panelRadius = BorderRadius.all(Radius.circular(26));
   static const selectionRadius = BorderRadius.all(Radius.circular(12));
 }
+
+const menuHairlineDivider = PopupMenuDivider(
+  height: 9,
+  thickness: .5,
+  indent: 14,
+  endIndent: 14,
+);
 
 // Edge-to-edge uses the page's own background. Older Android navigation bars
 // can sit outside that canvas, so give them the matching opaque fallback too.
@@ -73,8 +97,8 @@ ThemeData photoTreeTheme(Brightness brightness) {
         primary: dark ? PhotoTreeStyle.darkAccent : PhotoTreeStyle.lightAccent,
         onPrimary: dark ? PhotoTreeStyle.darkBackground : Colors.white,
         primaryContainer: dark
-            ? const Color(0xFF243B56)
-            : const Color(0xFFE7F0FF),
+            ? const Color(0xFF1A3352)
+            : const Color(0xFFE5F1FF),
         onPrimaryContainer: dark
             ? PhotoTreeStyle.darkAccent
             : PhotoTreeStyle.lightAccent,
@@ -91,17 +115,31 @@ ThemeData photoTreeTheme(Brightness brightness) {
         fontSize: size,
         height: line / size,
         fontWeight: weight,
-        letterSpacing: 0,
+        letterSpacing: switch (size) {
+          20 => -.4,
+          18 => -.35,
+          17 => -.30,
+          16 || 15 => -.15,
+          13 => .05,
+          _ => 0,
+        },
+        fontFeatures: size == 12 || size == 17
+            ? PhotoTreeStyle.tabularFigures
+            : null,
         color: color ?? text,
       );
-  final body = role(16, 23, FontWeight.w400);
+  final headline = role(20, 27, FontWeight.w600);
+  final body = role(15, 21, FontWeight.w400);
   final auxiliary = role(12, 17, FontWeight.w400, secondary);
   final button = role(16, 22, FontWeight.w600);
-  final title = role(19, 26, FontWeight.w600);
-  final confirmation = role(17, 24, FontWeight.w600);
-  final section = role(14, 19, FontWeight.w600);
+  final title = role(18, 24, FontWeight.w600);
+  final confirmation = role(17, 22, FontWeight.w600);
+  final section = role(13, 18, FontWeight.w600, secondary);
   final base = ThemeData(
     useMaterial3: true,
+    splashFactory: NoSplash.splashFactory,
+    highlightColor: text.withValues(alpha: .08),
+    hoverColor: text.withValues(alpha: .06),
     fontFamily: 'Inter',
     fontFamilyFallback: const ['Noto Sans SC'],
     brightness: brightness,
@@ -112,8 +150,32 @@ ThemeData photoTreeTheme(Brightness brightness) {
         ? PhotoTreeStyle.darkBackground
         : PhotoTreeStyle.lightBackground,
   );
+  const buttonShape = RoundedRectangleBorder(
+    borderRadius: PhotoTreeStyle.selectionRadius,
+  );
   return base.copyWith(
+    switchTheme: SwitchThemeData(
+      // A null glyph reserves the full M3 thumb radius without painting an icon.
+      thumbIcon: const WidgetStatePropertyAll(Icon(null, size: 16)),
+      thumbColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.disabled)
+            ? Colors.white.withValues(alpha: .8)
+            : Colors.white,
+      ),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+      trackOutlineWidth: const WidgetStatePropertyAll(0),
+      trackColor: WidgetStateProperty.resolveWith((states) {
+        final active = states.contains(WidgetState.selected);
+        final tint = active
+            ? (dark ? const Color(0xFF289842) : const Color(0xFF248A3D))
+            : (dark ? const Color(0xFF6E6E73) : const Color(0xFF8A8A90));
+        return states.contains(WidgetState.disabled)
+            ? tint.withValues(alpha: .5)
+            : tint;
+      }),
+    ),
     textTheme: base.textTheme.copyWith(
+      headlineSmall: headline,
       titleLarge: title,
       titleMedium: confirmation,
       titleSmall: section,
@@ -129,12 +191,19 @@ ThemeData photoTreeTheme(Brightness brightness) {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       margin: const EdgeInsets.symmetric(vertical: 6),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(
+        borderRadius: PhotoTreeStyle.cardRadius,
+        side: BorderSide(
+          width: .5,
+          color: colors.onSurface.withValues(alpha: dark ? .12 : .07),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
     ),
     dividerTheme: DividerThemeData(
       color: dark ? const Color(0xFF48484C) : const Color(0xFFDADADD),
-      thickness: 1,
-      space: 1,
+      thickness: .5,
+      space: .5,
     ),
     listTileTheme: ListTileThemeData(
       minTileHeight: 48,
@@ -150,7 +219,8 @@ ThemeData photoTreeTheme(Brightness brightness) {
     ),
     appBarTheme: AppBarThemeData(
       systemOverlayStyle: photoTreeSystemUiStyle(brightness),
-      backgroundColor: surface,
+      backgroundColor: base.scaffoldBackgroundColor,
+      titleSpacing: 4,
       surfaceTintColor: Colors.transparent,
       foregroundColor: text,
       elevation: 0,
@@ -162,18 +232,21 @@ ThemeData photoTreeTheme(Brightness brightness) {
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
+        shape: buttonShape,
         minimumSize: const Size(48, 48),
         textStyle: button.copyWith(fontWeight: FontWeight.w500),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
+        shape: buttonShape,
         minimumSize: const Size(48, 48),
         textStyle: button,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
+        shape: buttonShape,
         minimumSize: const Size(48, 48),
         textStyle: button.copyWith(fontWeight: FontWeight.w500),
       ),
@@ -191,11 +264,12 @@ ThemeData photoTreeTheme(Brightness brightness) {
       color: surface,
       surfaceTintColor: Colors.transparent,
       elevation: 8,
-      shadowColor: const Color(0x1A000000),
+      shadowColor: dark ? const Color(0x52000000) : const Color(0x1A000000),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: PhotoTreeStyle.menuRadius,
         side: BorderSide(
-          color: dark ? const Color(0x24FFFFFF) : const Color(0x1F172033),
+          width: .5,
+          color: dark ? const Color(0x24FFFFFF) : const Color(0x14000000),
         ),
       ),
       textStyle: body,
@@ -250,15 +324,24 @@ class GlassSurface extends StatelessWidget {
     final color = isDark
         ? PhotoTreeStyle.darkSurface
         : PhotoTreeStyle.lightSurface;
-    final alpha = reduced || highOpacity ? 1.0 : (opacity ?? .94);
+    final frostedAlpha = isDark ? .84 : .86;
+    final alpha = reduced || highOpacity
+        ? 1.0
+        : opacity ?? (enabled ? frostedAlpha : .94);
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: radius,
         boxShadow: [
           BoxShadow(
             color: isDark ? const Color(0x33000000) : const Color(0x14000000),
-            blurRadius: 16,
-            offset: Offset(0, 4),
+            blurRadius: 24,
+            spreadRadius: -4,
+            offset: const Offset(0, 6),
+          ),
+          BoxShadow(
+            color: isDark ? const Color(0x24000000) : const Color(0x0C000000),
+            blurRadius: 4,
+            offset: const Offset(0, 1),
           ),
         ],
       ),
@@ -266,14 +349,15 @@ class GlassSurface extends StatelessWidget {
         borderRadius: radius,
         child: BackdropFilter(
           enabled: enabled && !reduced && !highOpacity && alpha < 1,
-          filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: color.withValues(alpha: alpha),
               borderRadius: radius,
               border: Border.all(
+                width: .5,
                 color: isDark
-                    ? const Color(0x1FFFFFFF)
+                    ? const Color(0x28FFFFFF)
                     : const Color(0x14000000),
               ),
             ),
@@ -319,9 +403,105 @@ AppBar photoTreePageBar(
       overflow: TextOverflow.visible,
       textScaler: scaler,
     ),
-    leading: leading,
+    leading:
+        leading ??
+        (ModalRoute.of(context)?.impliesAppBarDismissal == true
+            ? IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () => Navigator.maybePop(context),
+                icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+              )
+            : null),
     leadingWidth: leadingWidth,
     actions: actions,
     toolbarHeight: height,
   );
+}
+
+class SettingsIcon extends StatelessWidget {
+  const SettingsIcon(this.icon, {super.key});
+  final IconData icon;
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(
+        color: colors.primary.withValues(alpha: .11),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Icon(icon, size: 18, color: colors.primary),
+    );
+  }
+}
+
+class MediaStatusBadge extends StatelessWidget {
+  const MediaStatusBadge({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return CircleAvatar(
+      radius: 36,
+      backgroundColor: colors.primaryContainer.withValues(alpha: .6),
+      child: Icon(
+        Icons.photo_library_outlined,
+        size: 32,
+        color: colors.primary,
+      ),
+    );
+  }
+}
+
+class InsetHint extends StatelessWidget {
+  const InsetHint(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .05),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Text(text, style: Theme.of(context).textTheme.bodySmall),
+  );
+}
+
+class LibraryNotice extends StatelessWidget {
+  const LibraryNotice({super.key, required this.content, required this.action});
+  final Widget content, action;
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: PhotoTreeStyle.cardRadius,
+          border: Border.all(
+            width: .5,
+            color: colors.onSurface.withValues(alpha: .1),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
+              Icon(Icons.info_outline_rounded, color: colors.primary, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DefaultTextStyle(
+                  style: Theme.of(context).textTheme.bodySmall!,
+                  child: content,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Flexible(fit: FlexFit.loose, child: action),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
